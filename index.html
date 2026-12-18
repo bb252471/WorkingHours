@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111318">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>Hours</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root {
+    --bg: #111318; --card: #1d2026; --card2: #262a31; --line: #2e333b;
+    --text: #e6e8ec; --muted: #9aa1ab; --accent: #4f8cff;
+    --green: #00c853; --yellow: #ffb300; --red: #ff5a45;
+    --notask: #5b6cf0;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  input, textarea, select { font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 10px; padding: 12px; width: 100%; }
+  input:focus, textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  input[type=date], input[type=time] { color-scheme: dark; }
+
+  header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px;
+    padding: calc(env(safe-area-inset-top) + 12px) 16px 12px; background: var(--bg); }
+  header h1 { font-size: 26px; font-weight: 500; margin: 0; flex: 1; }
+  .icon-btn { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; }
+  .icon-btn:active { background: var(--card2); }
+  .sync { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .sync.ok { background: var(--green); } .sync.err { background: var(--red); }
+
+  main { padding: 0 12px calc(170px + env(safe-area-inset-bottom)); max-width: 720px; margin: 0 auto; }
+
+  /* running card */
+  .running { background: var(--card); border-radius: 18px; padding: 16px; margin: 4px 0 16px;
+    border-left: 6px solid var(--c, var(--notask)); }
+  .running .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .running .clock { font-size: 40px; font-variant-numeric: tabular-nums; font-weight: 300; }
+  .running .state { color: var(--muted); font-size: 14px; text-transform: uppercase; letter-spacing: .06em; }
+  .running .state.paused { color: var(--yellow); }
+  .running .title { margin: 4px 0 12px; font-size: 18px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 999px;
+    background: var(--card2); font-size: 14px; border: 2px solid transparent; }
+  .chip.sel { border-color: var(--text); }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); flex: none; }
+
+  /* weeks & days */
+  .week-h { display: flex; justify-content: space-between; color: var(--muted); font-size: 14px;
+    padding: 14px 8px 8px; text-transform: uppercase; letter-spacing: .05em; }
+  .day { background: var(--card); border-radius: 18px; margin-bottom: 10px; overflow: hidden; }
+  .day-h { display: flex; align-items: center; gap: 12px; padding: 16px 16px 8px; width: 100%; text-align: left; }
+  .day-h .date { flex: 1; font-size: 20px; }
+  .day-h .tot { font-size: 18px; font-variant-numeric: tabular-nums; }
+  .chev { transition: transform .15s; color: var(--muted); }
+  .day.open .chev { transform: rotate(180deg); }
+  .strip { position: relative; height: 6px; margin: 0 16px 12px; }
+  .strip span { position: absolute; top: 0; bottom: 0; border-radius: 3px; min-width: 3px; }
+  .blocks { display: none; border-top: 1px solid var(--line); }
+  .day.open .blocks { display: block; }
+  .row { display: flex; align-items: center; border-bottom: 1px solid var(--line); background: var(--bg); }
+  .row:last-child { border-bottom: 0; }
+  .row .bar { width: 6px; align-self: stretch; background: var(--c); }
+  .row .main { flex: 1; min-width: 0; padding: 14px 12px; text-align: left; }
+  .row .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 17px; }
+  .row .name b { font-weight: 600; }
+  .row .sub { color: var(--muted); font-size: 13px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .dur { font-variant-numeric: tabular-nums; padding-right: 4px; white-space: nowrap; }
+  .row .dur.live { color: var(--green); }
+  .row .go { width: 44px; height: 44px; display: grid; place-items: center; color: var(--muted); }
+  .more { display: block; margin: 16px auto; padding: 10px 18px; border-radius: 999px; background: var(--card2); color: var(--muted); }
+  .empty { text-align: center; color: var(--muted); padding: 48px 16px; }
+
+  /* tasks view */
+  .task-row { display: flex; align-items: center; gap: 14px; padding: 16px; background: var(--card);
+    border-radius: 14px; margin-bottom: 8px; width: 100%; text-align: left; }
+  .task-row .dot { width: 22px; height: 22px; }
+  .task-row .n { flex: 1; font-size: 18px; }
+  .task-row .w { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .task-row.archived { opacity: .45; }
+
+  /* FABs */
+  .fabs { position: fixed; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); display: flex;
+    align-items: flex-end; gap: 14px; z-index: 6; }
+  .fab { width: 72px; height: 72px; border-radius: 22px; display: grid; place-items: center;
+    box-shadow: 0 6px 18px rgba(0,0,0,.45); }
+  .fab.small { width: 56px; height: 56px; border-radius: 18px; background: #12528a; }
+  .fab.start { background: var(--green); color: #002b10; }
+  .fab.pause { background: var(--yellow); color: #3a2800; }
+  .fab.stop { background: var(--red); color: #3a0800; }
+  .fab:active { transform: scale(.96); }
+
+  nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; display: flex; background: #1a1d22;
+    padding-bottom: env(safe-area-inset-bottom); }
+  nav button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px;
+    padding: 10px 0 12px; color: var(--muted); font-size: 13px; }
+  nav button .pill { padding: 4px 20px; border-radius: 999px; }
+  nav button.on { color: var(--text); }
+  nav button.on .pill { background: #2d3a4f; }
+
+  /* dialogs */
+  dialog { border: 0; padding: 0; background: var(--bg); color: var(--text); width: 100%; max-width: 560px;
+    max-height: 100%; height: 100%; margin: 0 auto; }
+  @media (min-width: 600px) { dialog { height: auto; max-height: 92vh; border-radius: 18px; margin: auto; } }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  .dlg-h { position: sticky; top: 0; display: flex; align-items: center; gap: 8px; background: var(--bg);
+    padding: calc(env(safe-area-inset-top) + 10px) 8px 10px; z-index: 1; }
+  .dlg-h h2 { flex: 1; margin: 0; font-size: 22px; font-weight: 500; }
+  .dlg-b { padding: 4px 16px 32px; display: grid; gap: 16px; }
+  label.f { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .dur-big { font-size: 28px; font-variant-numeric: tabular-nums; }
+  .btns { display: flex; flex-wrap: wrap; gap: 10px; }
+  .btn { padding: 12px 16px; border-radius: 12px; background: var(--card2); }
+  .btn.primary { background: var(--accent); color: #fff; }
+  .btn.danger { color: var(--red); }
+  .btn.wide { flex: 1; }
+  .palette { display: flex; flex-wrap: wrap; gap: 10px; }
+  .palette button { width: 38px; height: 38px; border-radius: 50%; background: var(--c); border: 3px solid transparent; }
+  .palette button.sel { border-color: var(--text); }
+  .note { color: var(--muted); font-size: 14px; }
+  .note code { background: var(--card2); padding: 1px 5px; border-radius: 5px; }
+  .login { max-width: 380px; margin: 40px auto; display: grid; gap: 14px; }
+  .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(170px + env(safe-area-inset-bottom));
+    background: #33373f; padding: 10px 16px; border-radius: 10px; z-index: 20; max-width: 90vw; font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Times</h1>
+  <span class="sync" id="sync" title="Sync status"></span>
+  <button class="icon-btn" id="btn-settings" aria-label="Settings">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+  </button>
+</header>
+
+<main id="view"></main>
+<div class="fabs" id="fabs"></div>
+
+<nav id="nav">
+  <button data-tab="times" class="on"><span class="pill">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/></svg></span>Times</button>
+  <button data-tab="tasks"><span class="pill">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span>Tasks</button>
+</nav>
+
+<!-- Work block editor -->
+<dialog id="dlg-block">
+  <div class="dlg-h">
+    <button class="icon-btn" data-close aria-label="Close"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    <h2 id="blk-title">Work block</h2>
+    <button class="btn primary" id="blk-save">Save</button>
+  </div>
+  <div class="dlg-b">
+    <label class="f">Description
+      <input id="blk-desc" list="desc-list" autocomplete="off" placeholder="e.g. Maintenance">
+      <datalist id="desc-list"></datalist>
+    </label>
+    <label class="f">Details<textarea id="blk-details" rows="3" placeholder="Notes"></textarea></label>
+    <div class="f" style="display:grid;gap:8px"><span class="note">Task</span><div class="chips" id="blk-tasks"></div></div>
+    <label class="f">Day<input type="date" id="blk-date"></label>
+    <div class="two">
+      <label class="f">Start<input type="time" id="blk-start"></label>
+      <label class="f">End<input type="time" id="blk-end"></label>
+    </div>
+    <div><div class="note">Working time</div><div class="dur-big" id="blk-dur">–</div><div class="note" id="blk-pauses"></div></div>
+    <div class="btns" id="blk-actions">
+      <button class="btn" id="blk-continue">▶ Continue</button>
+      <button class="btn" id="blk-dup">Duplicate</button>
+      <button class="btn" id="blk-clearp">Remove pauses</button>
+      <button class="btn danger" id="blk-del">Delete</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Task editor -->
+<dialog id="dlg-task">
+  <div class="dlg-h">
+    <button class="icon-btn" data-close aria-label="Close"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    <h2 id="tsk-title">Task</h2>
+    <button class="btn primary" id="tsk-save">Save</button>
+  </div>
+  <div class="dlg-b">
+    <label class="f">Name<input id="tsk-name" placeholder="e.g. WNA"></label>
+    <div class="f" style="display:grid;gap:8px"><span class="note">Colour</span>
+      <div class="palette" id="tsk-palette"></div>
+      <input type="color" id="tsk-color" style="height:48px;padding:4px">
+    </div>
+    <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="tsk-archived" style="width:auto"> Archived (hidden from pickers)</label>
+    <div class="btns"><button class="btn danger" id="tsk-del">Delete task</button></div>
+  </div>
+</dialog>
+
+<!-- Settings -->
+<dialog id="dlg-settings">
+  <div class="dlg-h">
+    <button class="icon-btn" data-close aria-label="Close"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    <h2>Settings</h2>
+  </div>
+  <div class="dlg-b">
+    <div class="note" id="set-mode"></div>
+    <label class="f">Supabase project URL<input id="set-url" placeholder="https://xxxx.supabase.co" autocomplete="off"></label>
+    <label class="f">Supabase anon / publishable key<input id="set-key" placeholder="eyJ… or sb_publishable_…" autocomplete="off"></label>
+    <div class="btns">
+      <button class="btn primary" id="set-save">Save &amp; reload</button>
+      <button class="btn" id="set-demo">Use demo mode (this device only)</button>
+    </div>
+    <hr style="border:0;border-top:1px solid var(--line);width:100%">
+    <div class="btns">
+      <button class="btn" id="set-export">Export CSV</button>
+      <button class="btn danger" id="set-logout">Sign out</button>
+    </div>
+  </div>
+</dialog>
+
+<script>
+/* =====================================================================
+   Optional: hardcode your Supabase project here instead of using Settings.
+   The anon/publishable key is safe to put here — row level security
+   protects the data.
+   ===================================================================== */
+const CONFIG = { url: '', key: '' };
+
+/* ---------- small helpers ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  del(k) { try { localStorage.removeItem(k); } catch {} }
+};
+const uid = () => (crypto.randomUUID ? crypto.randomUUID()
+  : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
+const nowIso = () => new Date().toISOString();
+const pad = n => String(n).padStart(2, '0');
+const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const t = iso => +new Date(iso);
+const NO_TASK = { id: null, name: 'No task', color: getComputedStyle(document.documentElement).getPropertyValue('--notask').trim() || '#5b6cf0' };
+const PALETTE = ['#7cf58e', '#b5c934', '#c8102e', '#2ec4b6', '#5b6cf0', '#ff8a3d', '#f06292', '#ab47bc', '#ffd54f', '#26a69a', '#8d6e63', '#90a4ae'];
+
+function fmtDur(ms) {
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+function fmtClock(ms) {
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
+}
+const fmtTime = iso => { const d = new Date(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const dateFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
+const shortFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
+
+function mondayOf(d) { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return x; }
+function isoWeek(d) {
+  const x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  x.setUTCDate(x.getUTCDate() + 3 - (x.getUTCDay() + 6) % 7);
+  const jan4 = new Date(Date.UTC(x.getUTCFullYear(), 0, 4));
+  return 1 + Math.round(((x - jan4) / 864e5 - 3 + (jan4.getUTCDay() + 6) % 7) / 7);
+}
+
+/** Net working time of a block in ms (pauses subtracted). */
+function netMs(b, now = Date.now()) {
+  const s = t(b.start_at), e = b.end_at ? t(b.end_at) : now;
+  let ms = Math.max(0, e - s);
+  for (const p of b.pauses || []) {
+    const ps = Math.max(s, t(p.start_at)), pe = Math.min(e, p.end_at ? t(p.end_at) : now);
+    if (pe > ps) ms -= pe - ps;
+  }
+  return Math.max(0, ms);
+}
+const pauseMs = (b, now = Date.now()) => {
+  const s = t(b.start_at), e = b.end_at ? t(b.end_at) : now;
+  return Math.max(0, e - s) - netMs(b, now);
+};
+
+/* ---------- data layer: Supabase ---------- */
+function makeCloudDb(url, key) {
+  const sb = supabase.createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } });
+  const chk = ({ data, error }) => { if (error) throw error; return data; };
+  return {
+    kind: 'cloud', sb,
+    async user() { const { data } = await sb.auth.getSession(); return data.session?.user || null; },
+    async signIn(email, password) { chk(await sb.auth.signInWithPassword({ email, password })); },
+    async signUp(email, password) { return chk(await sb.auth.signUp({ email, password })); },
+    async signOut() { await sb.auth.signOut(); },
+    async listTasks() { return chk(await sb.from('tasks').select('*').order('sort').order('created_at')); },
+    async listBlocks(sinceIso) {
+      return chk(await sb.from('blocks').select('*, pauses(*)')
+        .or(`start_at.gte."${sinceIso}",end_at.is.null`)
+        .order('start_at', { ascending: false }));
+    },
+    async insert(table, row) { chk(await sb.from(table).insert(row)); },
+    async update(table, id, patch) { chk(await sb.from(table).update(patch).eq('id', id)); },
+    async remove(table, id) { chk(await sb.from(table).delete().eq('id', id)); },
+    async removePausesOf(blockId) { chk(await sb.from('pauses').delete().eq('block_id', blockId)); },
+    async closeOpenPauses(blockId, at) { chk(await sb.from('pauses').update({ end_at: at }).eq('block_id', blockId).is('end_at', null)); },
+    subscribe(cb, status) {
+      sb.channel('hours-sync')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'blocks' }, cb)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'pauses' }, cb)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, cb)
+        .subscribe(s => status(s === 'SUBSCRIBED' ? 'ok' : (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT') ? 'err' : ''));
+    }
+  };
+}
+
+/* ---------- data layer: local demo (localStorage) ---------- */
+function makeLocalDb() {
+  const K = 'hours.demo';
+  const load = () => LS.get(K, null) || seed();
+  const save = d => LS.set(K, d);
+  function seed() {
+    const d = { tasks: [
+      { id: uid(), name: 'WNA', color: '#7cf58e', sort: 0, archived: false },
+      { id: uid(), name: 'LM', color: '#b5c934', sort: 1, archived: false },
+      { id: uid(), name: 'Meetings', color: '#c8102e', sort: 2, archived: false },
+      { id: uid(), name: 'Project', color: '#2ec4b6', sort: 3, archived: false }
+    ], blocks: [], pauses: [] };
+    save(d); return d;
+  }
+  return {
+    kind: 'local',
+    async user() { return { email: 'demo mode' }; },
+    async signOut() {},
+    async listTasks() { return load().tasks.slice().sort((a, b) => a.sort - b.sort); },
+    async listBlocks(since) {
+      const d = load(), s = t(since);
+      return d.blocks.filter(b => t(b.start_at) >= s || !b.end_at)
+        .map(b => ({ ...b, pauses: d.pauses.filter(p => p.block_id === b.id) }))
+        .sort((a, b) => t(b.start_at) - t(a.start_at));
+    },
+    async insert(tb, row) { const d = load(); d[tb].push({ ...row }); save(d); },
+    async update(tb, id, patch) { const d = load(); const r = d[tb].find(x => x.id === id); if (r) Object.assign(r, patch); save(d); },
+    async remove(tb, id) {
+      const d = load(); d[tb] = d[tb].filter(x => x.id !== id);
+      if (tb === 'blocks') d.pauses = d.pauses.filter(p => p.block_id !== id);
+      if (tb === 'tasks') d.blocks.forEach(b => { if (b.task_id === id) b.task_id = null; });
+      save(d);
+    },
+    async removePausesOf(bid) { const d = load(); d.pauses = d.pauses.filter(p => p.block_id !== bid); save(d); },
+    async closeOpenPauses(bid, at) { const d = load(); d.pauses.forEach(p => { if (p.block_id === bid && !p.end_at) p.end_at = at; }); save(d); },
+    subscribe(cb, status) { status('ok'); window.addEventListener('storage', e => { if (e.key === K) cb(); }); }
+  };
+}
+
+/* ---------- state ---------- */
+const S = {
+  tab: 'times',
+  tasks: [],
+  blocks: [],
+  sinceDays: 42,
+  open: new Set(LS.get('hours.open', [dayKey(new Date())])),
+};
+let db;
+
+const taskOf = id => S.tasks.find(x => x.id === id) || NO_TASK;
+const runningBlock = () => S.blocks.find(b => !b.end_at) || null;
+const isPaused = b => !!b && (b.pauses || []).some(p => !p.end_at);
+const sinceIso = () => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - S.sinceDays); return d.toISOString(); };
+
+function toast(msg) {
+  const el = document.createElement('div'); el.className = 'toast'; el.textContent = msg;
+  document.body.appendChild(el); setTimeout(() => el.remove(), 3500);
+}
+function setSync(state) { $('#sync').className = 'sync ' + (state || ''); }
+
+let loading = null;
+async function reload() {
+  if (loading) return loading;
+  loading = (async () => {
+    try {
+      const [tasks, blocks] = await Promise.all([db.listTasks(), db.listBlocks(sinceIso())]);
+      S.tasks = tasks; S.blocks = blocks.map(b => ({ ...b, pauses: b.pauses || [] }));
+      render();
+    } catch (e) { console.error(e); setSync('err'); toast('Load failed: ' + (e.message || e)); }
+    finally { loading = null; }
+  })();
+  return loading;
+}
+let reloadTimer;
+const reloadSoon = () => { clearTimeout(reloadTimer); reloadTimer = setTimeout(reload, 250); };
+
+/** Run a change optimistically, then persist and re-sync. */
+async function act(optimistic, persist) {
+  try { optimistic && optimistic(); render(); await persist(); }
+  catch (e) { console.error(e); toast('Error: ' + (e.message || e)); }
+  finally { reloadSoon(); }
+}
+
+/* ---------- timer actions ---------- */
+async function startBlock(from) {
+  const run = runningBlock();
+  if (run) await stopBlock(run);
+  const row = { id: uid(), start_at: nowIso(), end_at: null,
+    task_id: from ? from.task_id : null, description: from ? from.description : '', details: from ? from.details : '' };
+  await act(() => S.blocks.unshift({ ...row, pauses: [] }), () => db.insert('blocks', row));
+  S.open.add(dayKey(new Date())); render();
+}
+async function pauseBlock(b) {
+  const p = { id: uid(), block_id: b.id, start_at: nowIso(), end_at: null };
+  await act(() => b.pauses.push(p), () => db.insert('pauses', p));
+}
+async function resumeBlock(b) {
+  const at = nowIso();
+  await act(() => b.pauses.forEach(p => { if (!p.end_at) p.end_at = at; }), () => db.closeOpenPauses(b.id, at));
+}
+async function stopBlock(b) {
+  const at = nowIso();
+  await act(() => { b.pauses.forEach(p => { if (!p.end_at) p.end_at = at; }); b.end_at = at; },
+    async () => { await db.closeOpenPauses(b.id, at); await db.update('blocks', b.id, { end_at: at }); });
+}
+async function setTask(b, taskId) {
+  await act(() => { b.task_id = taskId; }, () => db.update('blocks', b.id, { task_id: taskId }));
+}
+
+/* ---------- rendering ---------- */
+function groupByWeekDay(blocks) {
+  const weeks = new Map();
+  for (const b of blocks) {
+    const d = new Date(b.start_at), mon = mondayOf(d), wk = dayKey(mon), dk = dayKey(d);
+    if (!weeks.has(wk)) weeks.set(wk, { key: wk, mon, days: new Map() });
+    const w = weeks.get(wk);
+    if (!w.days.has(dk)) w.days.set(dk, { key: dk, date: new Date(d.getFullYear(), d.getMonth(), d.getDate()), blocks: [] });
+    w.days.get(dk).blocks.push(b);
+  }
+  return [...weeks.values()];
+}
+const sum = arr => arr.reduce((a, b) => a + netMs(b), 0);
+
+function stripHtml(day) {
+  const d0 = day.date.getTime();
+  return day.blocks.map(b => {
+    const s = Math.max(0, (t(b.start_at) - d0) / 864e5);
+    const e = Math.min(1, ((b.end_at ? t(b.end_at) : Date.now()) - d0) / 864e5);
+    return `<span style="left:${(s * 100).toFixed(2)}%;width:${(Math.max(0, e - s) * 100).toFixed(2)}%;background:${esc(taskOf(b.task_id).color)}"></span>`;
+  }).join('');
+}
+
+function rowHtml(b) {
+  const tk = taskOf(b.task_id), live = !b.end_at;
+  const name = b.description ? `<b>${esc(b.description)}</b> • ${esc(tk.name)}` : `<b>${esc(tk.name)}</b>`;
+  const sub = `${fmtTime(b.start_at)}–${b.end_at ? fmtTime(b.end_at) : (isPaused(b) ? 'paused' : 'now')}${b.details ? ' · ' + esc(b.details.split('\n')[0]) : ''}`;
+  return `<div class="row" style="--c:${esc(tk.color)}">
+    <div class="bar"></div>
+    <button class="main" data-edit="${b.id}"><div class="name">${name}</div><div class="sub">${sub}</div></button>
+    <span class="dur ${live ? 'live' : ''}" data-live="b:${b.id}">${fmtDur(netMs(b))}</span>
+    ${live ? '<span style="width:12px"></span>' : `<button class="go" data-continue="${b.id}" aria-label="Continue this work">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 4 13 8-13 8z"/></svg></button>`}
+  </div>`;
+}
+
+function renderTimes() {
+  const run = runningBlock();
+  let html = '';
+  if (run) {
+    const tk = taskOf(run.task_id), paused = isPaused(run);
+    const chips = [NO_TASK, ...S.tasks.filter(x => !x.archived)].map(x =>
+      `<button class="chip ${x.id === run.task_id ? 'sel' : ''}" style="--c:${esc(x.color)}" data-settask="${x.id ?? ''}"><span class="dot"></span>${esc(x.name)}</button>`).join('');
+    html += `<section class="running" style="--c:${esc(tk.color)}">
+      <div class="top"><span class="clock" data-live="clock">${fmtClock(netMs(run))}</span>
+        <span class="state ${paused ? 'paused' : ''}">${paused ? 'Paused' : 'Running'}</span></div>
+      <button class="title" data-edit="${run.id}" style="text-align:left;padding:0">${run.description ? esc(run.description) + ' • ' : ''}${esc(tk.name)} <span class="note">· edit</span></button>
+      <div class="chips">${chips}</div>
+    </section>`;
+  }
+  const weeks = groupByWeekDay(S.blocks);
+  if (!weeks.length) html += `<div class="empty">No work yet.<br>Press ▶ to start a block.</div>`;
+  for (const w of weeks) {
+    const all = [...w.days.values()].flatMap(d => d.blocks);
+    const sun = new Date(w.mon); sun.setDate(sun.getDate() + 6);
+    html += `<div class="week-h"><span>Week ${isoWeek(w.mon)} · ${shortFmt.format(w.mon)} – ${shortFmt.format(sun)}</span><span data-live="w:${w.key}">${fmtDur(sum(all))}</span></div>`;
+    for (const day of w.days.values()) {
+      const open = S.open.has(day.key);
+      html += `<section class="day ${open ? 'open' : ''}">
+        <button class="day-h" data-toggle="${day.key}">
+          <svg class="chev" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+          <span class="date">${esc(dateFmt.format(day.date))}</span>
+          <span class="tot" data-live="d:${day.key}">${fmtDur(sum(day.blocks))}</span>
+        </button>
+        <div class="strip">${stripHtml(day)}</div>
+        <div class="blocks">${day.blocks.map(rowHtml).join('')}</div>
+      </section>`;
+    }
+  }
+  html += `<button class="more" data-more>Show older</button>`;
+  $('#view').innerHTML = html;
+}
+
+function renderTasks() {
+  const mon = mondayOf(new Date()).getTime();
+  const weekBlocks = S.blocks.filter(b => t(b.start_at) >= mon);
+  const per = id => weekBlocks.filter(b => b.task_id === id).reduce((a, b) => a + netMs(b), 0);
+  let html = `<div class="note" style="padding:4px 8px 12px">This week per task</div>`;
+  html += [...S.tasks].sort((a, b) => a.archived - b.archived || a.sort - b.sort).map(x => `
+    <button class="task-row ${x.archived ? 'archived' : ''}" data-task="${x.id}" style="--c:${esc(x.color)}">
+      <span class="dot"></span><span class="n">${esc(x.name)}</span><span class="w">${fmtDur(per(x.id))}</span></button>`).join('');
+  html += `<div class="task-row" style="--c:${NO_TASK.color}"><span class="dot"></span><span class="n">${NO_TASK.name}</span><span class="w">${fmtDur(per(null))}</span></div>`;
+  $('#view').innerHTML = html;
+}
+
+function renderFabs() {
+  const run = runningBlock();
+  const plus = `<button class="fab small" data-fab="add" aria-label="Add block manually"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>`;
+  if (S.tab === 'tasks') {
+    $('#fabs').innerHTML = `<button class="fab small" data-fab="newtask" aria-label="New task"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>`;
+    return;
+  }
+  if (!run) {
+    $('#fabs').innerHTML = plus + `<button class="fab start" data-fab="start" aria-label="Start"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 4 13 8-13 8z"/></svg></button>`;
+  } else {
+    const paused = isPaused(run);
+    $('#fabs').innerHTML = plus +
+      (paused ? `<button class="fab start" data-fab="resume" aria-label="Resume"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 4 13 8-13 8z"/></svg></button>`
+              : `<button class="fab pause" data-fab="pause" aria-label="Pause"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg></button>`) +
+      `<button class="fab stop" data-fab="stop" aria-label="Stop"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="5" width="14" height="14" rx="1"/></svg></button>`;
+  }
+}
+
+function render() {
+  $('#title').textContent = S.tab === 'times' ? 'Times' : 'Tasks';
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
+  if (S.tab === 'times') renderTimes(); else renderTasks();
+  renderFabs();
+  $('#desc-list').innerHTML = [...new Set(S.blocks.map(b => b.description).filter(Boolean))].slice(0, 50).map(d => `<option value="${esc(d)}">`).join('');
+}
+
+/* live ticking without re-rendering everything */
+setInterval(() => {
+  const run = runningBlock();
+  if (!run || S.tab !== 'times' || document.hidden) return;
+  const set = (k, v) => { const el = document.querySelector(`[data-live="${k}"]`); if (el) el.textContent = v; };
+  set('clock', fmtClock(netMs(run)));
+  set('b:' + run.id, fmtDur(netMs(run)));
+  const d = new Date(run.start_at), dk = dayKey(d), wk = dayKey(mondayOf(d));
+  set('d:' + dk, fmtDur(sum(S.blocks.filter(b => dayKey(new Date(b.start_at)) === dk))));
+  set('w:' + wk, fmtDur(sum(S.blocks.filter(b => dayKey(mondayOf(new Date(b.start_at))) === wk))));
+}, 1000);
+
+/* ---------- event wiring ---------- */
+$('#view').addEventListener('click', e => {
+  const el = e.target.closest('[data-toggle],[data-edit],[data-continue],[data-settask],[data-more],[data-task]');
+  if (!el) return;
+  const d = el.dataset;
+  if (d.toggle) { S.open.has(d.toggle) ? S.open.delete(d.toggle) : S.open.add(d.toggle); LS.set('hours.open', [...S.open].slice(-30)); el.parentElement.classList.toggle('open'); }
+  else if (d.edit) openBlock(S.blocks.find(b => b.id === d.edit));
+  else if (d.continue) startBlock(S.blocks.find(b => b.id === d.continue));
+  else if ('settask' in d) setTask(runningBlock(), d.settask || null);
+  else if ('more' in d) { S.sinceDays += 42; reload(); }
+  else if (d.task) openTask(S.tasks.find(x => x.id === d.task));
+});
+$('#fabs').addEventListener('click', e => {
+  const f = e.target.closest('[data-fab]')?.dataset.fab; if (!f) return;
+  const run = runningBlock();
+  if (f === 'start') startBlock(null);
+  else if (f === 'pause') pauseBlock(run);
+  else if (f === 'resume') resumeBlock(run);
+  else if (f === 'stop') stopBlock(run);
+  else if (f === 'add') openBlock(null);
+  else if (f === 'newtask') openTask(null);
+});
+$('#nav').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { S.tab = b.dataset.tab; render(); window.scrollTo(0, 0); } });
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
+$('#btn-settings').addEventListener('click', openSettings);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && db) reload(); });
+
+/* ---------- block editor ---------- */
+let edit = null; // { block, isNew, taskId, init: {date,start,end} }
+function toLocalInputs(iso) { const d = new Date(iso); return { date: dayKey(d), time: `${pad(d.getHours())}:${pad(d.getMinutes())}` }; }
+
+function openBlock(b) {
+  const isNew = !b;
+  if (isNew) {
+    const end = new Date(); end.setSeconds(0, 0);
+    const start = new Date(end.getTime() - 30 * 60000);
+    b = { id: uid(), start_at: start.toISOString(), end_at: end.toISOString(), task_id: null, description: '', details: '', pauses: [] };
+  }
+  const s = toLocalInputs(b.start_at), en = b.end_at ? toLocalInputs(b.end_at).time : '';
+  edit = { block: b, isNew, taskId: b.task_id, init: { date: s.date, start: s.time, end: en } };
+  $('#blk-title').textContent = isNew ? 'New work block' : (b.end_at ? 'Work block' : 'Running block');
+  $('#blk-desc').value = b.description || '';
+  $('#blk-details').value = b.details || '';
+  $('#blk-date').value = s.date; $('#blk-start').value = s.time; $('#blk-end').value = en;
+  $('#blk-end').placeholder = b.end_at ? '' : 'running';
+  $('#blk-actions').style.display = isNew ? 'none' : '';
+  $('#blk-clearp').style.display = b.pauses.length ? '' : 'none';
+  drawTaskChips(); updateEditorDur();
+  $('#dlg-block').showModal();
+}
+function drawTaskChips() {
+  $('#blk-tasks').innerHTML = [NO_TASK, ...S.tasks.filter(x => !x.archived || x.id === edit.taskId)].map(x =>
+    `<button class="chip ${x.id === edit.taskId ? 'sel' : ''}" style="--c:${esc(x.color)}" data-pick="${x.id ?? ''}"><span class="dot"></span>${esc(x.name)}</button>`).join('');
+}
+$('#blk-tasks').addEventListener('click', e => { const c = e.target.closest('[data-pick]'); if (c) { edit.taskId = c.dataset.pick || null; drawTaskChips(); } });
+
+/** Build start/end ISO from the editor inputs (keeps original seconds if times untouched). */
+function editorTimes() {
+  const date = $('#blk-date').value, st = $('#blk-start').value, en = $('#blk-end').value, b = edit.block, i = edit.init;
+  if (!date || !st) return null;
+  const startChanged = date !== i.date || st !== i.start;
+  let start = startChanged ? new Date(`${date}T${st}`) : new Date(b.start_at);
+  let end = null;
+  if (en) {
+    if (!startChanged && en === i.end && b.end_at) end = new Date(b.end_at);
+    else { end = new Date(`${date}T${en}`); if (end <= start) end.setDate(end.getDate() + 1); }
+  }
+  return { start_at: start.toISOString(), end_at: end ? end.toISOString() : null };
+}
+function updateEditorDur() {
+  const tm = editorTimes();
+  if (!tm) { $('#blk-dur').textContent = '–'; return; }
+  const tmp = { ...edit.block, ...tm };
+  $('#blk-dur').textContent = fmtDur(netMs(tmp));
+  const pm = pauseMs(tmp);
+  $('#blk-pauses').textContent = edit.block.pauses.length ? `${edit.block.pauses.length} pause(s), ${fmtDur(pm)}` : '';
+}
+['#blk-date', '#blk-start', '#blk-end'].forEach(s => $(s).addEventListener('input', updateEditorDur));
+
+$('#blk-save').addEventListener('click', async () => {
+  const tm = editorTimes(); if (!tm) return toast('Please set day and start time');
+  const b = edit.block;
+  if (!tm.end_at && b.end_at) return toast('Please set an end time');
+  if (!tm.end_at && edit.isNew) return toast('Please set an end time');
+  const patch = { description: $('#blk-desc').value.trim(), details: $('#blk-details').value, task_id: edit.taskId, ...tm };
+  $('#dlg-block').close();
+  if (edit.isNew) {
+    const row = { id: b.id, ...patch };
+    await act(() => S.blocks.unshift({ ...row, pauses: [] }), () => db.insert('blocks', row));
+  } else {
+    const stopping = !b.end_at && patch.end_at;
+    await act(() => { Object.assign(b, patch); if (stopping) b.pauses.forEach(p => { if (!p.end_at) p.end_at = patch.end_at; }); },
+      async () => { if (stopping) await db.closeOpenPauses(b.id, patch.end_at); await db.update('blocks', b.id, patch); });
+  }
+});
+$('#blk-del').addEventListener('click', async () => {
+  if (!confirm('Delete this work block?')) return;
+  const b = edit.block; $('#dlg-block').close();
+  await act(() => { S.blocks = S.blocks.filter(x => x.id !== b.id); }, () => db.remove('blocks', b.id));
+});
+$('#blk-dup').addEventListener('click', async () => {
+  const b = edit.block; if (!b.end_at) return toast('Stop the block before duplicating');
+  const row = { id: uid(), start_at: b.start_at, end_at: b.end_at, task_id: b.task_id, description: b.description, details: b.details };
+  $('#dlg-block').close();
+  await act(() => S.blocks.unshift({ ...row, pauses: [] }), () => db.insert('blocks', row));
+});
+$('#blk-continue').addEventListener('click', () => { const b = edit.block; $('#dlg-block').close(); startBlock(b); });
+$('#blk-clearp').addEventListener('click', async () => {
+  const b = edit.block; if (!confirm('Remove all pauses from this block?')) return;
+  $('#dlg-block').close();
+  await act(() => { b.pauses = []; }, () => db.removePausesOf(b.id));
+});
+
+/* ---------- task editor ---------- */
+let tedit = null;
+function openTask(x) {
+  tedit = x ? { ...x, isNew: false } : { id: uid(), name: '', color: PALETTE[S.tasks.length % PALETTE.length], sort: S.tasks.length, archived: false, isNew: true };
+  $('#tsk-title').textContent = tedit.isNew ? 'New task' : 'Edit task';
+  $('#tsk-name').value = tedit.name; $('#tsk-color').value = tedit.color; $('#tsk-archived').checked = !!tedit.archived;
+  $('#tsk-del').style.display = tedit.isNew ? 'none' : '';
+  drawPalette(); $('#dlg-task').showModal();
+}
+function drawPalette() {
+  $('#tsk-palette').innerHTML = PALETTE.map(c => `<button style="--c:${c}" data-col="${c}" class="${c === tedit.color ? 'sel' : ''}" aria-label="${c}"></button>`).join('');
+}
+$('#tsk-palette').addEventListener('click', e => { const b = e.target.closest('[data-col]'); if (b) { tedit.color = b.dataset.col; $('#tsk-color').value = tedit.color; drawPalette(); } });
+$('#tsk-color').addEventListener('input', e => { tedit.color = e.target.value; drawPalette(); });
+$('#tsk-save').addEventListener('click', async () => {
+  const name = $('#tsk-name').value.trim(); if (!name) return toast('Please enter a name');
+  const row = { id: tedit.id, name, color: tedit.color, sort: tedit.sort ?? 0, archived: $('#tsk-archived').checked };
+  const isNew = tedit.isNew; $('#dlg-task').close();
+  if (isNew) await act(() => S.tasks.push(row), () => db.insert('tasks', row));
+  else await act(() => Object.assign(S.tasks.find(x => x.id === row.id), row), () => db.update('tasks', row.id, { name: row.name, color: row.color, archived: row.archived }));
+});
+$('#tsk-del').addEventListener('click', async () => {
+  if (!confirm('Delete this task? Its blocks keep their times but become "No task". (Archiving keeps history.)')) return;
+  const id = tedit.id; $('#dlg-task').close();
+  await act(() => { S.tasks = S.tasks.filter(x => x.id !== id); S.blocks.forEach(b => { if (b.task_id === id) b.task_id = null; }); }, () => db.remove('tasks', id));
+});
+
+/* ---------- settings ---------- */
+function openSettings() {
+  const cfg = LS.get('hours.cfg', {});
+  $('#set-url').value = cfg.url || CONFIG.url || ''; $('#set-key').value = cfg.key || CONFIG.key || '';
+  $('#set-mode').innerHTML = db?.kind === 'cloud'
+    ? 'Connected to Supabase — data syncs across your devices.'
+    : 'Demo mode: data is stored only in this browser. Enter your Supabase project to sync (see README).';
+  $('#set-logout').style.display = db?.kind === 'cloud' ? '' : 'none';
+  $('#dlg-settings').showModal();
+}
+$('#set-save').addEventListener('click', () => {
+  const url = $('#set-url').value.trim().replace(/\/+$/, ''), key = $('#set-key').value.trim();
+  if (!url || !key) return toast('Enter both URL and key');
+  LS.set('hours.cfg', { url, key }); location.reload();
+});
+$('#set-demo').addEventListener('click', () => { LS.set('hours.cfg', { demo: true }); location.reload(); });
+$('#set-logout').addEventListener('click', async () => { await db.signOut(); location.reload(); });
+$('#set-export').addEventListener('click', async () => {
+  try {
+    const blocks = await db.listBlocks('1970-01-01T00:00:00Z');
+    const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [['date', 'start', 'end', 'minutes', 'pause_minutes', 'task', 'description', 'details'].join(',')];
+    for (const b of blocks.slice().reverse()) {
+      const bb = { ...b, pauses: b.pauses || [] };
+      lines.push([dayKey(new Date(b.start_at)), fmtTime(b.start_at), b.end_at ? fmtTime(b.end_at) : '',
+        (netMs(bb) / 60000).toFixed(1), (pauseMs(bb) / 60000).toFixed(1), q(taskOf(b.task_id).name), q(b.description), q(b.details)].join(','));
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
+    a.download = `hours-${dayKey(new Date())}.csv`; a.click();
+  } catch (e) { toast('Export failed: ' + (e.message || e)); }
+});
+
+/* ---------- login (cloud mode) ---------- */
+function renderLogin() {
+  $('#fabs').innerHTML = ''; $('#nav').style.display = 'none'; $('#title').textContent = 'Sign in';
+  $('#view').innerHTML = `<form class="login" id="login">
+    <input type="email" id="lg-email" placeholder="Email" autocomplete="username" required>
+    <input type="password" id="lg-pw" placeholder="Password" autocomplete="current-password" required minlength="6">
+    <button class="btn primary" type="submit">Sign in</button>
+    <button class="btn" type="button" id="lg-signup">Create account</button>
+    <p class="note">Use the same account on your phone and PC. After creating your account you can turn off sign-ups in Supabase (see README).</p>
+  </form>`;
+  const creds = () => [$('#lg-email').value.trim(), $('#lg-pw').value];
+  $('#login').addEventListener('submit', async e => {
+    e.preventDefault();
+    try { await db.signIn(...creds()); location.reload(); } catch (err) { toast(err.message || String(err)); }
+  });
+  $('#lg-signup').addEventListener('click', async () => {
+    try {
+      const r = await db.signUp(...creds());
+      if (r?.session) location.reload(); else toast('Account created — confirm the email, then sign in.');
+    } catch (err) { toast(err.message || String(err)); }
+  });
+}
+
+/* ---------- boot ---------- */
+(async function boot() {
+  const cfg = LS.get('hours.cfg', {});
+  const url = cfg.url || CONFIG.url, key = cfg.key || CONFIG.key;
+  if (url && key && !cfg.demo && window.supabase) db = makeCloudDb(url, key);
+  else db = makeLocalDb();
+  if (url && key && !cfg.demo && !window.supabase) toast('Could not load Supabase library (offline?) — using demo data');
+
+  if (db.kind === 'cloud' && !(await db.user())) return renderLogin();
+  render();
+  db.subscribe(reloadSoon, setSync);
+  await reload();
+  if (db.kind === 'local' && !LS.get('hours.cfg', null)) toast('Demo mode — open Settings to connect Supabase');
+})();
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
