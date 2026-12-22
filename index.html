@@ -136,6 +136,9 @@
   .time input { padding-right: 44px; font-variant-numeric: tabular-nums; }
   .time input[type=time] { padding-right: 12px; }
   .time input[type=time] + .clock-btn { display: none; }
+  /* Day field: the visible text is DD/MM/YYYY; the browser's date field lies invisibly on top and supplies the calendar */
+  #blk-date { position: absolute; inset: 0; height: 100%; opacity: 0; pointer-events: none; }
+  @media (pointer: coarse) { #blk-date { pointer-events: auto; z-index: 1; } }
   .time input[aria-invalid=true] { border-color: var(--red); outline-color: var(--red); }
   .time .clock-btn { position: absolute; right: 4px; top: 0; bottom: 0; width: 40px; display: grid; place-items: center; }
   .time .pop { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 2; background: var(--card2);
@@ -198,7 +201,11 @@
     </label>
     <label class="f">Details<textarea id="blk-details" rows="3" placeholder="Notes"></textarea></label>
     <div class="f" style="display:grid;gap:8px"><span class="note">Task</span><div class="chips" id="blk-tasks"></div></div>
-    <label class="f">Day<input type="date" id="blk-date"></label>
+    <!-- <input type="date"> shows the date in the order of the browser's language, so the visible field is our own -->
+    <div class="time"><label for="blk-day">Day</label>
+      <div class="box"><input id="blk-day" autocomplete="off" placeholder="DD/MM/YYYY">
+        <button type="button" class="clock-btn" id="blk-cal" tabindex="-1" aria-label="Pick day"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/></svg></button>
+        <input type="date" id="blk-date" tabindex="-1" aria-label="Day"></div></div>
     <div class="two">
       <!-- On a PC this is our own time field, because <input type="time"> shows AM/PM or 24h depending on the browser's language. Phones switch to type="time". -->
       <div class="time" id="blk-start"><label for="blk-start-in">Start</label>
@@ -297,8 +304,10 @@ function fmtClock(ms) {
   return `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
 }
 const fmtTime = iso => { const d = new Date(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-const dateFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
-const shortFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
+const weekdayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
+const fmtDate = d => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+const monthFmt = new Intl.DateTimeFormat(undefined, { month: 'short' });
+const fmtShort = d => `${d.getDate()} ${monthFmt.format(d)}`;
 
 function mondayOf(d) { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return x; }
 function isoWeek(d) {
@@ -548,13 +557,13 @@ function renderTimes() {
   for (const w of weeks) {
     const all = [...w.days.values()].flatMap(d => d.blocks);
     const sun = new Date(w.mon); sun.setDate(sun.getDate() + 6);
-    html += `<div class="week-h"><span>Week ${isoWeek(w.mon)} · ${shortFmt.format(w.mon)} – ${shortFmt.format(sun)}</span><span data-live="w:${w.key}">${fmtDur(sum(all))}</span></div>`;
+    html += `<div class="week-h"><span>Week ${isoWeek(w.mon)} · ${fmtShort(w.mon)} – ${fmtShort(sun)}</span><span data-live="w:${w.key}">${fmtDur(sum(all))}</span></div>`;
     for (const day of w.days.values()) {
       const open = S.open.has(day.key);
       html += `<section class="day ${open ? 'open' : ''}">
         <button class="day-h" data-toggle="${day.key}">
           <svg class="chev" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
-          <span class="date">${esc(dateFmt.format(day.date))}</span>
+          <span class="date">${esc(weekdayFmt.format(day.date))}, ${fmtDate(day.date)}</span>
           <span class="tot" data-live="d:${day.key}">${fmtDur(sum(day.blocks))}</span>
         </button>
         <div class="strip">${stripHtml(day)}</div>
@@ -681,6 +690,33 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && db
 let edit = null; // { block, isNew, taskId, init: {date,start,end} }
 function toLocalInputs(iso) { const d = new Date(iso); return { date: dayKey(d), time: `${pad(d.getHours())}:${pad(d.getMinutes())}` }; }
 
+/* Day field: #blk-date holds the value (YYYY-MM-DD), #blk-day shows and accepts it as DD/MM/YYYY. */
+/** Date from 22/12/2026, 22.12.2026, 22122026, 22/12/26 or 22/12 (this year); null when it isn't a real date. */
+function parseDay(text) {
+  const m = /^(\d{1,2})[\/.\- ]+(\d{1,2})(?:[\/.\- ]+(\d{4}|\d{2})?)?$/.exec(text.trim()) || /^(\d{2})(\d{2})(\d{4})$/.exec(text.trim());
+  if (!m) return null;
+  const y = !m[3] ? new Date().getFullYear() : m[3].length === 2 ? 2000 + +m[3] : +m[3], d = new Date(y, m[2] - 1, +m[1]);
+  return d.getFullYear() === y && d.getMonth() === m[2] - 1 && d.getDate() === +m[1] ? d : null;
+}
+function showDay() {
+  const v = $('#blk-date').value;
+  $('#blk-day').value = v ? fmtDate(new Date(v + 'T00:00')) : ''; $('#blk-day').removeAttribute('aria-invalid');
+}
+function setDay(iso) { $('#blk-date').value = iso; showDay(); }
+{
+  const inp = $('#blk-day'), native = $('#blk-date');
+  if (matchMedia('(pointer: coarse)').matches) inp.readOnly = true; // a tap lands on the browser's field and opens its calendar
+  native.addEventListener('input', showDay);
+  $('#blk-cal').addEventListener('click', () => { try { native.showPicker(); } catch { inp.focus(); } });
+  inp.addEventListener('input', () => { const d = parseDay(inp.value); native.value = d ? dayKey(d) : ''; updateEditorDur(); });
+  inp.addEventListener('change', () => { if (native.value) showDay(); else inp.setAttribute('aria-invalid', 'true'); });
+  inp.addEventListener('keydown', e => {
+    if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || !native.value) return;
+    e.preventDefault(); const d = new Date(native.value + 'T00:00'); d.setDate(d.getDate() + (e.key === 'ArrowUp' ? 1 : -1));
+    setDay(dayKey(d)); updateEditorDur();
+  });
+}
+
 /* 24h time fields: type a time (14:30, 1430, 9) or pick it from the drop-down. */
 /** 'HH:MM', '' when empty, or null when the text is not a valid time. */
 function parseTime(text) {
@@ -746,7 +782,7 @@ function openBlock(b) {
   $('#blk-title').textContent = isNew ? 'New work block' : (b.end_at ? 'Work block' : 'Running block');
   $('#blk-desc').value = b.description || '';
   $('#blk-details').value = b.details || '';
-  $('#blk-date').value = s.date; setTime('#blk-start', s.time); setTime('#blk-end', en, !b.end_at); // only a running block may have no end
+  setDay(s.date); setTime('#blk-start', s.time); setTime('#blk-end', en, !b.end_at); // only a running block may have no end
   $('#blk-actions').style.display = isNew ? 'none' : '';
   $('#blk-clearp').style.display = b.pauses.length ? '' : 'none';
   drawTaskChips(); updateEditorDur();
@@ -782,7 +818,7 @@ function updateEditorDur() {
 ['#blk-date', '#blk-start', '#blk-end'].forEach(s => $(s).addEventListener('input', updateEditorDur));
 
 $('#blk-save').addEventListener('click', async () => {
-  const tm = editorTimes(); if (!tm) return toast('Please set the day, and times like 14:30');
+  const tm = editorTimes(); if (!tm) return toast('Please set a day like 22/12/2026 and times like 14:30');
   const b = edit.block;
   if (!tm.end_at && b.end_at) return toast('Please set an end time');
   if (!tm.end_at && edit.isNew) return toast('Please set an end time');
