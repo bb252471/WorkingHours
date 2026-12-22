@@ -13,7 +13,7 @@ Everything in this repo is published by GitHub Pages, including this file: keep 
 How the script in `index.html` fits together:
 
 - **Data layer:** `makeCloudDb` (Supabase) and `makeLocalDb` (demo mode, localStorage) expose the same data methods. Any new data method must be added to both.
-- **State:** `S` holds tasks, blocks, the current tab and the open days. `S.blocks` contains only the last 42 days plus any running block; "Show older" adds 42 more. All-time figures can't be calculated from it.
+- **State:** `S` holds tasks, blocks, the current tab and the open days. `S.blocks` contains only the last 42 days plus any running block; "Show older" adds 42 more. `S.oldBlocks` holds the finished blocks before that and is loaded only for the Tasks tab, so all-time figures need both.
 - **Changes:** go through `act(optimistic, persist)`, which updates `S`, renders, saves, then reloads.
 - **Rendering:** `render()` rebuilds the view as HTML strings. Put user text through `esc()`. A one-second interval updates the `data-live` elements on the Times tab.
 - **Sync:** Supabase realtime triggers a debounced `reload()`, as does returning to the app.

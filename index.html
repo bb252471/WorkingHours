@@ -79,8 +79,9 @@
   .task-row { display: flex; align-items: center; gap: 14px; padding: 16px; background: var(--card);
     border-radius: 14px; margin-bottom: 8px; width: 100%; text-align: left; }
   .task-row .dot { width: 22px; height: 22px; }
-  .task-row .n { flex: 1; font-size: 18px; }
-  .task-row .w { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .task-row .n { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 18px; }
+  .task-row .w { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .task-row .w small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
   .task-row.archived { opacity: .45; }
 
   /* FABs */
@@ -296,6 +297,17 @@ function makeCloudDb(url, key) {
         .or(`start_at.gte."${sinceIso}",end_at.is.null`)
         .order('start_at', { ascending: false }));
     },
+    /** Finished blocks from before `beforeIso`, times only. Fetched in pages because Supabase limits the rows per request. */
+    async listOldBlocks(beforeIso) {
+      const all = [];
+      for (;;) {
+        const page = chk(await sb.from('blocks').select('id, task_id, start_at, end_at, pauses(start_at, end_at)')
+          .lt('start_at', beforeIso).not('end_at', 'is', null)
+          .order('start_at').order('id').range(all.length, all.length + 999));
+        if (!page.length) return all;
+        all.push(...page);
+      }
+    },
     async insert(table, row) { chk(await sb.from(table).insert(row)); },
     async update(table, id, patch) { chk(await sb.from(table).update(patch).eq('id', id)); },
     async remove(table, id) { chk(await sb.from(table).delete().eq('id', id)); },
@@ -336,6 +348,11 @@ function makeLocalDb() {
         .map(b => ({ ...b, pauses: d.pauses.filter(p => p.block_id === b.id) }))
         .sort((a, b) => t(b.start_at) - t(a.start_at));
     },
+    async listOldBlocks(before) {
+      const d = load(), s = t(before);
+      return d.blocks.filter(b => t(b.start_at) < s && b.end_at)
+        .map(b => ({ ...b, pauses: d.pauses.filter(p => p.block_id === b.id) }));
+    },
     async insert(tb, row) { const d = load(); d[tb].push({ ...row }); save(d); },
     async update(tb, id, patch) { const d = load(); const r = d[tb].find(x => x.id === id); if (r) Object.assign(r, patch); save(d); },
     async remove(tb, id) {
@@ -355,6 +372,7 @@ const S = {
   tab: 'times',
   tasks: [],
   blocks: [],
+  oldBlocks: null, // finished blocks older than S.blocks, loaded only for the Tasks tab; null = not loaded
   sinceDays: 42,
   open: new Set(LS.get('hours.open', [dayKey(new Date())])),
 };
@@ -376,9 +394,12 @@ async function reload() {
   if (loading) return loading;
   loading = (async () => {
     try {
-      const [tasks, blocks] = await Promise.all([db.listTasks(), db.listBlocks(sinceIso())]);
+      const since = sinceIso(); // same cutoff for both, so no block is counted twice or missed
+      const [tasks, blocks, old] = await Promise.all([db.listTasks(), db.listBlocks(since), S.tab === 'tasks' ? db.listOldBlocks(since) : null]);
       S.tasks = tasks; S.blocks = blocks.map(b => ({ ...b, pauses: b.pauses || [] }));
+      S.oldBlocks = old;
       render();
+      if (S.tab === 'tasks' && !old) reloadSoon(); // switched to Tasks while this load was running
     } catch (e) { console.error(e); setSync('err'); toast('Load failed: ' + (e.message || e)); }
     finally { loading = null; }
   })();
@@ -496,12 +517,13 @@ function renderTimes() {
 function renderTasks() {
   const mon = mondayOf(new Date()).getTime();
   const weekBlocks = S.blocks.filter(b => t(b.start_at) >= mon);
-  const per = id => weekBlocks.filter(b => b.task_id === id).reduce((a, b) => a + netMs(b), 0);
-  let html = `<div class="note" style="padding:4px 8px 12px">This week per task</div>`;
+  const per = (blocks, id) => sum(blocks.filter(b => b.task_id === id));
+  const times = id => `<span class="w">${fmtDur(per(weekBlocks, id))}<small>Total ${S.oldBlocks ? fmtDur(per(S.blocks, id) + per(S.oldBlocks, id)) : '…'}</small></span>`;
+  let html = `<div class="note" style="padding:4px 8px 12px">This week and all-time total per task</div>`;
   html += [...S.tasks].sort((a, b) => a.archived - b.archived || a.sort - b.sort).map(x => `
     <button class="task-row ${x.archived ? 'archived' : ''}" data-task="${x.id}" style="--c:${esc(x.color)}">
-      <span class="dot"></span><span class="n">${esc(x.name)}</span><span class="w">${fmtDur(per(x.id))}</span></button>`).join('');
-  html += `<div class="task-row" style="--c:${NO_TASK.color}"><span class="dot"></span><span class="n">${NO_TASK.name}</span><span class="w">${fmtDur(per(null))}</span></div>`;
+      <span class="dot"></span><span class="n">${esc(x.name)}</span>${times(x.id)}</button>`).join('');
+  html += `<div class="task-row" style="--c:${NO_TASK.color}"><span class="dot"></span><span class="n">${NO_TASK.name}</span>${times(null)}</div>`;
   $('#view').innerHTML = html;
 }
 
@@ -565,7 +587,7 @@ $('#fabs').addEventListener('click', e => {
   else if (f === 'add') openBlock(null);
   else if (f === 'newtask') openTask(null);
 });
-$('#nav').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { S.tab = b.dataset.tab; render(); window.scrollTo(0, 0); } });
+$('#nav').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { S.tab = b.dataset.tab; render(); window.scrollTo(0, 0); if (S.tab === 'tasks') reload(); } });
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
 $('#btn-settings').addEventListener('click', openSettings);
 /* Close Settings on a click outside it. The press must start outside too, so selecting text and releasing outside doesn't close it. */
@@ -688,7 +710,7 @@ $('#tsk-save').addEventListener('click', async () => {
 $('#tsk-del').addEventListener('click', async () => {
   if (!confirm('Delete this task? Its blocks keep their times but become "No task". (Archiving keeps history.)')) return;
   const id = tedit.id; $('#dlg-task').close();
-  await act(() => { S.tasks = S.tasks.filter(x => x.id !== id); S.blocks.forEach(b => { if (b.task_id === id) b.task_id = null; }); }, () => db.remove('tasks', id));
+  await act(() => { S.tasks = S.tasks.filter(x => x.id !== id); [...S.blocks, ...(S.oldBlocks || [])].forEach(b => { if (b.task_id === id) b.task_id = null; }); }, () => db.remove('tasks', id));
 });
 
 /* ---------- settings ---------- */
