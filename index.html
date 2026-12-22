@@ -24,7 +24,7 @@
   input, textarea, select { font: inherit; color: var(--text); background: var(--bg);
     border: 1px solid var(--line); border-radius: 10px; padding: 12px; width: 100%; }
   input:focus, textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
-  input[type=date], input[type=time] { color-scheme: dark; }
+  input[type=date], select { color-scheme: dark; }
 
   header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px;
     padding: calc(env(safe-area-inset-top) + 12px) 16px 12px; background: var(--bg); }
@@ -129,6 +129,9 @@
   .dlg-b { padding: 4px 16px 32px; display: grid; gap: 16px; }
   label.f { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .time { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+  .time > span:first-child { grid-column: 1 / -1; }
+  .time select { font-size: 16px; padding: 12px 8px; font-variant-numeric: tabular-nums; }
   .dur-big { font-size: 28px; font-variant-numeric: tabular-nums; }
   .btns { display: flex; flex-wrap: wrap; gap: 10px; }
   .btn { padding: 12px 16px; border-radius: 12px; background: var(--card2); }
@@ -183,8 +186,9 @@
     <div class="f" style="display:grid;gap:8px"><span class="note">Task</span><div class="chips" id="blk-tasks"></div></div>
     <label class="f">Day<input type="date" id="blk-date"></label>
     <div class="two">
-      <label class="f">Start<input type="time" id="blk-start"></label>
-      <label class="f">End<input type="time" id="blk-end"></label>
+      <!-- Selects, because <input type="time"> shows AM/PM or 24h depending on the browser's language -->
+      <div class="time" id="blk-start" role="group" aria-label="Start"><span>Start</span><select aria-label="Start hour"></select><span>:</span><select aria-label="Start minute"></select></div>
+      <div class="time" id="blk-end" role="group" aria-label="End"><span>End</span><select aria-label="End hour"></select><span>:</span><select aria-label="End minute"></select></div>
     </div>
     <div><div class="note">Working time</div><div class="dur-big" id="blk-dur">–</div><div class="note" id="blk-pauses"></div></div>
     <div class="btns" id="blk-actions">
@@ -656,6 +660,20 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && db
 let edit = null; // { block, isNew, taskId, init: {date,start,end} }
 function toLocalInputs(iso) { const d = new Date(iso); return { date: dayKey(d), time: `${pad(d.getHours())}:${pad(d.getMinutes())}` }; }
 
+/* 24h time pickers: an hour and a minute select, read and written as 'HH:MM', or '' for no time. */
+function setTime(sel, value, allowEmpty) {
+  const [h, m] = $(sel).querySelectorAll('select'), [vh, vm] = value ? value.split(':') : ['', ''];
+  const fill = (el, n, v) => { el.innerHTML = (allowEmpty ? '<option value="">––</option>' : '') + Array.from({ length: n }, (_, i) => `<option>${pad(i)}</option>`).join(''); el.value = v; };
+  fill(h, 24, vh); fill(m, 60, vm);
+}
+function getTime(sel) { const [h, m] = $(sel).querySelectorAll('select'); return h.value && m.value ? `${h.value}:${m.value}` : ''; }
+for (const sel of ['#blk-start', '#blk-end']) {
+  const [h, m] = $(sel).querySelectorAll('select');
+  // keep both parts set or both empty
+  h.addEventListener('input', () => { if (!h.value) m.value = ''; else if (!m.value) m.value = '00'; });
+  m.addEventListener('input', () => { if (!m.value) h.value = ''; else if (!h.value) h.value = pad(new Date().getHours()); });
+}
+
 function openBlock(b) {
   const isNew = !b;
   if (isNew) {
@@ -668,8 +686,7 @@ function openBlock(b) {
   $('#blk-title').textContent = isNew ? 'New work block' : (b.end_at ? 'Work block' : 'Running block');
   $('#blk-desc').value = b.description || '';
   $('#blk-details').value = b.details || '';
-  $('#blk-date').value = s.date; $('#blk-start').value = s.time; $('#blk-end').value = en;
-  $('#blk-end').placeholder = b.end_at ? '' : 'running';
+  $('#blk-date').value = s.date; setTime('#blk-start', s.time); setTime('#blk-end', en, !b.end_at); // only a running block may have no end
   $('#blk-actions').style.display = isNew ? 'none' : '';
   $('#blk-clearp').style.display = b.pauses.length ? '' : 'none';
   drawTaskChips(); updateEditorDur();
@@ -683,7 +700,7 @@ $('#blk-tasks').addEventListener('click', e => { const c = e.target.closest('[da
 
 /** Build start/end ISO from the editor inputs (keeps original seconds if times untouched). */
 function editorTimes() {
-  const date = $('#blk-date').value, st = $('#blk-start').value, en = $('#blk-end').value, b = edit.block, i = edit.init;
+  const date = $('#blk-date').value, st = getTime('#blk-start'), en = getTime('#blk-end'), b = edit.block, i = edit.init;
   if (!date || !st) return null;
   const startChanged = date !== i.date || st !== i.start;
   let start = startChanged ? new Date(`${date}T${st}`) : new Date(b.start_at);
