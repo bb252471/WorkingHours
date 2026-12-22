@@ -24,7 +24,7 @@
   input, textarea, select { font: inherit; color: var(--text); background: var(--bg);
     border: 1px solid var(--line); border-radius: 10px; padding: 12px; width: 100%; }
   input:focus, textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
-  input[type=date] { color-scheme: dark; }
+  input[type=date], input[type=time] { color-scheme: dark; }
 
   header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px;
     padding: calc(env(safe-area-inset-top) + 12px) 16px 12px; background: var(--bg); }
@@ -134,6 +134,8 @@
   .time label { font-size: 13px; color: var(--muted); }
   .time .box { position: relative; }
   .time input { padding-right: 44px; font-variant-numeric: tabular-nums; }
+  .time input[type=time] { padding-right: 12px; }
+  .time input[type=time] + .clock-btn { display: none; }
   .time input[aria-invalid=true] { border-color: var(--red); outline-color: var(--red); }
   .time .clock-btn { position: absolute; right: 4px; top: 0; bottom: 0; width: 40px; display: grid; place-items: center; }
   .time .pop { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 2; background: var(--card2);
@@ -198,7 +200,7 @@
     <div class="f" style="display:grid;gap:8px"><span class="note">Task</span><div class="chips" id="blk-tasks"></div></div>
     <label class="f">Day<input type="date" id="blk-date"></label>
     <div class="two">
-      <!-- Own time field, because <input type="time"> shows AM/PM or 24h depending on the browser's language -->
+      <!-- On a PC this is our own time field, because <input type="time"> shows AM/PM or 24h depending on the browser's language. Phones switch to type="time". -->
       <div class="time" id="blk-start"><label for="blk-start-in">Start</label>
         <div class="box"><input id="blk-start-in" autocomplete="off" placeholder="--:--">
           <button type="button" class="clock-btn" tabindex="-1" aria-label="Pick start time"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5h4"/></svg></button></div>
@@ -694,6 +696,8 @@ function setTime(sel, value, allowEmpty) {
 const closeTimePops = except => document.querySelectorAll('.time .pop').forEach(p => { if (p !== except) p.hidden = true; });
 for (const sel of ['#blk-start', '#blk-end']) {
   const box = $(sel), inp = $(sel + ' input'), pop = $(sel + ' .pop');
+  // Phones keep the browser's own field and clock; it also reads and writes 'HH:MM'
+  if (matchMedia('(pointer: coarse)').matches) { inp.type = 'time'; continue; }
   const put = v => { inp.value = v; inp.removeAttribute('aria-invalid'); inp.dispatchEvent(new Event('input', { bubbles: true })); };
   const col = (part, n, cur) => `<div class="col">${Array.from({ length: n }, (_, i) => `<button type="button" tabindex="-1" data-${part}="${pad(i)}" class="${pad(i) === cur ? 'sel' : ''}">${pad(i)}</button>`).join('')}</div>`;
   const mark = () => { // highlight the current time and scroll to it
@@ -709,8 +713,6 @@ for (const sel of ['#blk-start', '#blk-end']) {
     pop.innerHTML = `<div class="cols">${col('h', 24)}${col('m', 60)}</div>${box.dataset.empty ? '<button type="button" class="none" tabindex="-1" data-none>No end, still running</button>' : ''}`;
     pop.hidden = false; mark(); pop.scrollIntoView({ block: 'nearest' });
   };
-  // On a touch screen, tapping the field opens the picker and not the keyboard
-  if (matchMedia('(pointer: coarse)').matches) inp.inputMode = 'none';
   inp.addEventListener('click', () => { open(); inp.select(); setTimeout(() => { if (document.activeElement === inp) inp.select(); }); }); // again after the click: the browser may put the caret back
   box.querySelector('.clock-btn').addEventListener('click', () => { if (pop.hidden) { inp.focus(); open(); } else pop.hidden = true; });
   inp.addEventListener('input', () => { if (!pop.hidden && getTime(sel)) mark(); });
