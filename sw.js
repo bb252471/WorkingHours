@@ -1,6 +1,6 @@
 // WorkingHours service worker: makes the app installable and opens instantly.
 // Bump the version when you change files so phones pick up the update.
-const CACHE = 'hours-v7';
+const CACHE = 'hours-v8';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {

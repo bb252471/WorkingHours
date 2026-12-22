@@ -639,14 +639,17 @@ $('#nav').addEventListener('click', e => { const b = e.target.closest('[data-tab
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
 $('#btn-settings').addEventListener('click', openSettings);
 $('#btn-sum').addEventListener('click', () => { S.sel = S.sel ? null : new Set(); render(); });
-/* Close Settings on a click outside it. The press must start outside too, so selecting text and releasing outside doesn't close it. */
-{
-  const dlg = $('#dlg-settings');
+/** Close a dialog on a click outside it, while `when()` is true. The press must start outside too, so selecting text and releasing outside doesn't close it. */
+function closeOnOutsideClick(dlg, when = () => true) {
   const outside = e => { const r = dlg.getBoundingClientRect(); return e.target === dlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); };
   let pressedOutside = false;
   dlg.addEventListener('pointerdown', e => { pressedOutside = outside(e); });
-  dlg.addEventListener('click', e => { if (pressedOutside && outside(e)) dlg.close(); });
+  dlg.addEventListener('click', e => { if (pressedOutside && outside(e) && when()) dlg.close(); });
 }
+closeOnOutsideClick($('#dlg-settings'));
+// Only when creating: a stray click must not discard changes to an existing block or task.
+closeOnOutsideClick($('#dlg-block'), () => edit.isNew);
+closeOnOutsideClick($('#dlg-task'), () => tedit.isNew);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && db) reload(); });
 
 /* ---------- block editor ---------- */
