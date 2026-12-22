@@ -24,7 +24,7 @@
   input, textarea, select { font: inherit; color: var(--text); background: var(--bg);
     border: 1px solid var(--line); border-radius: 10px; padding: 12px; width: 100%; }
   input:focus, textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
-  input[type=date], select { color-scheme: dark; }
+  input[type=date] { color-scheme: dark; }
 
   header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px;
     padding: calc(env(safe-area-inset-top) + 12px) 16px 12px; background: var(--bg); }
@@ -129,9 +129,21 @@
   .dlg-b { padding: 4px 16px 32px; display: grid; gap: 16px; }
   label.f { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .time { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
-  .time > span:first-child { grid-column: 1 / -1; }
-  .time select { font-size: 16px; padding: 12px 8px; font-variant-numeric: tabular-nums; }
+  /* 24h time field with a drop-down picker */
+  .time { position: relative; display: grid; gap: 6px; min-width: 0; }
+  .time label { font-size: 13px; color: var(--muted); }
+  .time .box { position: relative; }
+  .time input { padding-right: 44px; font-variant-numeric: tabular-nums; }
+  .time input[aria-invalid=true] { border-color: var(--red); outline-color: var(--red); }
+  .time .clock-btn { position: absolute; right: 4px; top: 0; bottom: 0; width: 40px; display: grid; place-items: center; }
+  .time .pop { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 2; background: var(--card2);
+    border: 1px solid var(--line); border-radius: 12px; padding: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.45); }
+  .time .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .time .col { position: relative; height: 210px; overflow-y: auto; overscroll-behavior: contain; color-scheme: dark; scrollbar-width: thin; }
+  .time .col button { display: block; width: 100%; height: 42px; border-radius: 8px; font-variant-numeric: tabular-nums; }
+  .time .col button:hover { background: var(--line); }
+  .time .col button.sel { background: var(--accent); color: #fff; }
+  .time .none { width: 100%; padding: 10px; margin-top: 6px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
   .dur-big { font-size: 28px; font-variant-numeric: tabular-nums; }
   .btns { display: flex; flex-wrap: wrap; gap: 10px; }
   .btn { padding: 12px 16px; border-radius: 12px; background: var(--card2); }
@@ -186,9 +198,15 @@
     <div class="f" style="display:grid;gap:8px"><span class="note">Task</span><div class="chips" id="blk-tasks"></div></div>
     <label class="f">Day<input type="date" id="blk-date"></label>
     <div class="two">
-      <!-- Selects, because <input type="time"> shows AM/PM or 24h depending on the browser's language -->
-      <div class="time" id="blk-start" role="group" aria-label="Start"><span>Start</span><select aria-label="Start hour"></select><span>:</span><select aria-label="Start minute"></select></div>
-      <div class="time" id="blk-end" role="group" aria-label="End"><span>End</span><select aria-label="End hour"></select><span>:</span><select aria-label="End minute"></select></div>
+      <!-- Own time field, because <input type="time"> shows AM/PM or 24h depending on the browser's language -->
+      <div class="time" id="blk-start"><label for="blk-start-in">Start</label>
+        <div class="box"><input id="blk-start-in" autocomplete="off" placeholder="--:--">
+          <button type="button" class="clock-btn" tabindex="-1" aria-label="Pick start time"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5h4"/></svg></button></div>
+        <div class="pop" hidden></div></div>
+      <div class="time" id="blk-end"><label for="blk-end-in">End</label>
+        <div class="box"><input id="blk-end-in" autocomplete="off" placeholder="--:--">
+          <button type="button" class="clock-btn" tabindex="-1" aria-label="Pick end time"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5h4"/></svg></button></div>
+        <div class="pop" hidden></div></div>
     </div>
     <div><div class="note">Working time</div><div class="dur-big" id="blk-dur">–</div><div class="note" id="blk-pauses"></div></div>
     <div class="btns" id="blk-actions">
@@ -413,7 +431,8 @@ const sinceIso = () => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate
 
 function toast(msg) {
   const el = document.createElement('div'); el.className = 'toast'; el.textContent = msg;
-  document.body.appendChild(el); setTimeout(() => el.remove(), 3500);
+  (document.querySelector('dialog[open]') || document.body).appendChild(el); // inside an open window, or it would be hidden behind it
+  setTimeout(() => el.remove(), 3500);
 }
 function setSync(state) { $('#sync').className = 'sync ' + (state || ''); }
 
@@ -647,7 +666,7 @@ $('#btn-sum').addEventListener('click', () => { S.sel = S.sel ? null : new Set()
 function closeOnOutsideClick(dlg, when = () => true) {
   const outside = e => { const r = dlg.getBoundingClientRect(); return e.target === dlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); };
   let pressedOutside = false;
-  dlg.addEventListener('pointerdown', e => { pressedOutside = outside(e); });
+  dlg.addEventListener('pointerdown', e => { pressedOutside = outside(e) && !dlg.querySelector('.pop:not([hidden])'); }); // with a time picker open, the click only closes that
   dlg.addEventListener('click', e => { if (pressedOutside && outside(e) && when()) dlg.close(); });
 }
 closeOnOutsideClick($('#dlg-settings'));
@@ -660,19 +679,58 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && db
 let edit = null; // { block, isNew, taskId, init: {date,start,end} }
 function toLocalInputs(iso) { const d = new Date(iso); return { date: dayKey(d), time: `${pad(d.getHours())}:${pad(d.getMinutes())}` }; }
 
-/* 24h time pickers: an hour and a minute select, read and written as 'HH:MM', or '' for no time. */
+/* 24h time fields: type a time (14:30, 1430, 9) or pick it from the drop-down. */
+/** 'HH:MM', '' when empty, or null when the text is not a valid time. */
+function parseTime(text) {
+  const v = text.trim(); if (!v) return '';
+  const m = /^(\d{1,2})(?:[:.]?(\d{2}))?$/.exec(v);
+  return m && +m[1] < 24 && +(m[2] || 0) < 60 ? `${pad(+m[1])}:${m[2] || '00'}` : null;
+}
+const getTime = sel => parseTime($(sel + ' input').value);
 function setTime(sel, value, allowEmpty) {
-  const [h, m] = $(sel).querySelectorAll('select'), [vh, vm] = value ? value.split(':') : ['', ''];
-  const fill = (el, n, v) => { el.innerHTML = (allowEmpty ? '<option value="">––</option>' : '') + Array.from({ length: n }, (_, i) => `<option>${pad(i)}</option>`).join(''); el.value = v; };
-  fill(h, 24, vh); fill(m, 60, vm);
+  const inp = $(sel + ' input'); inp.value = value; inp.removeAttribute('aria-invalid');
+  $(sel).dataset.empty = allowEmpty ? '1' : ''; $(sel + ' .pop').hidden = true;
 }
-function getTime(sel) { const [h, m] = $(sel).querySelectorAll('select'); return h.value && m.value ? `${h.value}:${m.value}` : ''; }
+const closeTimePops = except => document.querySelectorAll('.time .pop').forEach(p => { if (p !== except) p.hidden = true; });
 for (const sel of ['#blk-start', '#blk-end']) {
-  const [h, m] = $(sel).querySelectorAll('select');
-  // keep both parts set or both empty
-  h.addEventListener('input', () => { if (!h.value) m.value = ''; else if (!m.value) m.value = '00'; });
-  m.addEventListener('input', () => { if (!m.value) h.value = ''; else if (!h.value) h.value = pad(new Date().getHours()); });
+  const box = $(sel), inp = $(sel + ' input'), pop = $(sel + ' .pop');
+  const put = v => { inp.value = v; inp.removeAttribute('aria-invalid'); inp.dispatchEvent(new Event('input', { bubbles: true })); };
+  const col = (part, n, cur) => `<div class="col">${Array.from({ length: n }, (_, i) => `<button type="button" tabindex="-1" data-${part}="${pad(i)}" class="${pad(i) === cur ? 'sel' : ''}">${pad(i)}</button>`).join('')}</div>`;
+  const mark = () => { // highlight the current time and scroll to it
+    const [h, m] = (getTime(sel) || ':').split(':');
+    pop.querySelectorAll('.col').forEach((c, i) => {
+      c.querySelector('.sel')?.classList.remove('sel');
+      const b = c.children[+(i ? m : h)]; if ((i ? m : h) === '') return;
+      b.classList.add('sel'); c.scrollTop = b.offsetTop - (c.clientHeight - b.offsetHeight) / 2;
+    });
+  };
+  const open = () => {
+    closeTimePops(pop); if (!pop.hidden) return;
+    pop.innerHTML = `<div class="cols">${col('h', 24)}${col('m', 60)}</div>${box.dataset.empty ? '<button type="button" class="none" tabindex="-1" data-none>No end, still running</button>' : ''}`;
+    pop.hidden = false; mark(); pop.scrollIntoView({ block: 'nearest' });
+  };
+  // On a touch screen, tapping the field opens the picker and not the keyboard
+  if (matchMedia('(pointer: coarse)').matches) inp.inputMode = 'none';
+  inp.addEventListener('click', () => { open(); inp.select(); setTimeout(() => { if (document.activeElement === inp) inp.select(); }); }); // again after the click: the browser may put the caret back
+  box.querySelector('.clock-btn').addEventListener('click', () => { if (pop.hidden) { inp.focus(); open(); } else pop.hidden = true; });
+  inp.addEventListener('input', () => { if (!pop.hidden && getTime(sel)) mark(); });
+  inp.addEventListener('change', () => { const v = getTime(sel); if (v === null) inp.setAttribute('aria-invalid', 'true'); else put(v); });
+  inp.addEventListener('keydown', e => {
+    if (!pop.hidden && (e.key === 'Escape' || e.key === 'Enter' || e.key === 'Tab')) { if (e.key === 'Escape') e.preventDefault(); pop.hidden = true; }
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault(); const v = getTime(sel); if (!v) return;
+    const [h, m] = v.split(':').map(Number), onMin = inp.selectionStart > 2, d = (e.key === 'ArrowUp' ? 1 : -1) * (onMin ? 1 : 60);
+    const n = (h * 60 + m + d + 1440) % 1440;
+    put(`${pad(Math.floor(n / 60))}:${pad(n % 60)}`); inp.setSelectionRange(onMin ? 3 : 0, onMin ? 5 : 2);
+  });
+  pop.addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); }); // keep focus in the field
+  pop.addEventListener('click', e => {
+    const d = e.target.closest('button')?.dataset; if (!d) return;
+    const [h, m] = (getTime(sel) || `${pad(new Date().getHours())}:00`).split(':');
+    if (d.h) put(`${d.h}:${m}`); else if (d.m) { put(`${h}:${d.m}`); pop.hidden = true; } else { put(''); pop.hidden = true; }
+  });
 }
+document.addEventListener('pointerdown', e => closeTimePops(e.target.closest?.('.time')?.querySelector('.pop')));
 
 function openBlock(b) {
   const isNew = !b;
@@ -701,7 +759,7 @@ $('#blk-tasks').addEventListener('click', e => { const c = e.target.closest('[da
 /** Build start/end ISO from the editor inputs (keeps original seconds if times untouched). */
 function editorTimes() {
   const date = $('#blk-date').value, st = getTime('#blk-start'), en = getTime('#blk-end'), b = edit.block, i = edit.init;
-  if (!date || !st) return null;
+  if (!date || !st || en === null) return null;
   const startChanged = date !== i.date || st !== i.start;
   let start = startChanged ? new Date(`${date}T${st}`) : new Date(b.start_at);
   let end = null;
@@ -722,7 +780,7 @@ function updateEditorDur() {
 ['#blk-date', '#blk-start', '#blk-end'].forEach(s => $(s).addEventListener('input', updateEditorDur));
 
 $('#blk-save').addEventListener('click', async () => {
-  const tm = editorTimes(); if (!tm) return toast('Please set day and start time');
+  const tm = editorTimes(); if (!tm) return toast('Please set the day, and times like 14:30');
   const b = edit.block;
   if (!tm.end_at && b.end_at) return toast('Please set an end time');
   if (!tm.end_at && edit.isNew) return toast('Please set an end time');
