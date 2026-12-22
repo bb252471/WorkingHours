@@ -69,7 +69,8 @@
   .row .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 17px; }
   .row .name b { font-weight: 600; }
   .row .sub { color: var(--muted); font-size: 13px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .row .dur { font-variant-numeric: tabular-nums; padding-right: 4px; white-space: nowrap; }
+  .row .dur { font-variant-numeric: tabular-nums; padding-right: 4px; white-space: nowrap; text-align: right; }
+  .row .dur small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
   .row .dur.live { color: var(--green); }
   .row .go { width: 44px; height: 44px; display: grid; place-items: center; color: var(--muted); }
   .more { display: block; margin: 16px auto; padding: 10px 18px; border-radius: 999px; background: var(--card2); color: var(--muted); }
@@ -80,8 +81,7 @@
     border-radius: 14px; margin-bottom: 8px; width: 100%; text-align: left; }
   .task-row .dot { width: 22px; height: 22px; }
   .task-row .n { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 18px; }
-  .task-row .w { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .task-row .w small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .task-row .w { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .task-row.archived { opacity: .45; }
 
   /* FABs */
@@ -454,6 +454,7 @@ function groupByWeekDay(blocks) {
   return [...weeks.values()];
 }
 const sum = arr => arr.reduce((a, b) => a + netMs(b), 0);
+const sameTask = (blocks, taskId) => blocks.filter(b => b.task_id === taskId);
 
 function stripHtml(day) {
   const d0 = day.date.getTime();
@@ -464,14 +465,15 @@ function stripHtml(day) {
   }).join('');
 }
 
-function rowHtml(b) {
+/** One block. `day` is its day group, used for the task's total that day. */
+function rowHtml(b, day) {
   const tk = taskOf(b.task_id), live = !b.end_at;
   const name = b.description ? `<b>${esc(b.description)}</b> • ${esc(tk.name)}` : `<b>${esc(tk.name)}</b>`;
   const sub = `${fmtTime(b.start_at)}–${b.end_at ? fmtTime(b.end_at) : (isPaused(b) ? 'paused' : 'now')}${b.details ? ' · ' + esc(b.details.split('\n')[0]) : ''}`;
   return `<div class="row" style="--c:${esc(tk.color)}">
     <div class="bar"></div>
     <button class="main" data-edit="${b.id}"><div class="name">${name}</div><div class="sub">${sub}</div></button>
-    <span class="dur ${live ? 'live' : ''}" data-live="b:${b.id}">${fmtDur(netMs(b))}</span>
+    <span class="dur ${live ? 'live' : ''}"><span data-live="b:${b.id}">${fmtDur(netMs(b))}</span><small>Day <span data-live="t:${day.key}:${b.task_id}">${fmtDur(sum(sameTask(day.blocks, b.task_id)))}</span></small></span>
     ${live ? '<span style="width:12px"></span>' : `<button class="go" data-continue="${b.id}" aria-label="Continue this work">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 4 13 8-13 8z"/></svg></button>`}
   </div>`;
@@ -506,7 +508,7 @@ function renderTimes() {
           <span class="tot" data-live="d:${day.key}">${fmtDur(sum(day.blocks))}</span>
         </button>
         <div class="strip">${stripHtml(day)}</div>
-        <div class="blocks">${day.blocks.map(rowHtml).join('')}</div>
+        <div class="blocks">${day.blocks.map(b => rowHtml(b, day)).join('')}</div>
       </section>`;
     }
   }
@@ -515,15 +517,12 @@ function renderTimes() {
 }
 
 function renderTasks() {
-  const mon = mondayOf(new Date()).getTime();
-  const weekBlocks = S.blocks.filter(b => t(b.start_at) >= mon);
-  const per = (blocks, id) => sum(blocks.filter(b => b.task_id === id));
-  const times = id => `<span class="w">${fmtDur(per(weekBlocks, id))}<small>Total ${S.oldBlocks ? fmtDur(per(S.blocks, id) + per(S.oldBlocks, id)) : '…'}</small></span>`;
-  let html = `<div class="note" style="padding:4px 8px 12px">This week and all-time total per task</div>`;
+  const total = id => `<span class="w">${S.oldBlocks ? fmtDur(sum([...S.blocks, ...S.oldBlocks].filter(b => b.task_id === id))) : '…'}</span>`;
+  let html = `<div class="note" style="padding:4px 8px 12px">Total time per task</div>`;
   html += [...S.tasks].sort((a, b) => a.archived - b.archived || a.sort - b.sort).map(x => `
     <button class="task-row ${x.archived ? 'archived' : ''}" data-task="${x.id}" style="--c:${esc(x.color)}">
-      <span class="dot"></span><span class="n">${esc(x.name)}</span>${times(x.id)}</button>`).join('');
-  html += `<div class="task-row" style="--c:${NO_TASK.color}"><span class="dot"></span><span class="n">${NO_TASK.name}</span>${times(null)}</div>`;
+      <span class="dot"></span><span class="n">${esc(x.name)}</span>${total(x.id)}</button>`).join('');
+  html += `<div class="task-row" style="--c:${NO_TASK.color}"><span class="dot"></span><span class="n">${NO_TASK.name}</span>${total(null)}</div>`;
   $('#view').innerHTML = html;
 }
 
@@ -557,11 +556,13 @@ function render() {
 setInterval(() => {
   const run = runningBlock();
   if (!run || S.tab !== 'times' || document.hidden) return;
-  const set = (k, v) => { const el = document.querySelector(`[data-live="${k}"]`); if (el) el.textContent = v; };
+  const set = (k, v) => document.querySelectorAll(`[data-live="${k}"]`).forEach(el => { el.textContent = v; });
   set('clock', fmtClock(netMs(run)));
   set('b:' + run.id, fmtDur(netMs(run)));
   const d = new Date(run.start_at), dk = dayKey(d), wk = dayKey(mondayOf(d));
-  set('d:' + dk, fmtDur(sum(S.blocks.filter(b => dayKey(new Date(b.start_at)) === dk))));
+  const dayBlocks = S.blocks.filter(b => dayKey(new Date(b.start_at)) === dk);
+  set('d:' + dk, fmtDur(sum(dayBlocks)));
+  set(`t:${dk}:${run.task_id}`, fmtDur(sum(sameTask(dayBlocks, run.task_id))));
   set('w:' + wk, fmtDur(sum(S.blocks.filter(b => dayKey(mondayOf(new Date(b.start_at))) === wk))));
 }, 1000);
 
