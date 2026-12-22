@@ -568,6 +568,14 @@ $('#fabs').addEventListener('click', e => {
 $('#nav').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { S.tab = b.dataset.tab; render(); window.scrollTo(0, 0); } });
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
 $('#btn-settings').addEventListener('click', openSettings);
+/* Close Settings on a click outside it. The press must start outside too, so selecting text and releasing outside doesn't close it. */
+{
+  const dlg = $('#dlg-settings');
+  const outside = e => { const r = dlg.getBoundingClientRect(); return e.target === dlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); };
+  let pressedOutside = false;
+  dlg.addEventListener('pointerdown', e => { pressedOutside = outside(e); });
+  dlg.addEventListener('click', e => { if (pressedOutside && outside(e)) dlg.close(); });
+}
 document.addEventListener('visibilitychange', () => { if (!document.hidden && db) reload(); });
 
 /* ---------- block editor ---------- */
