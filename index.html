@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<title>Hours</title>
+<title>WorkingHours</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
   :root {
@@ -786,7 +786,7 @@ $('#set-export').addEventListener('click', async () => {
     }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
-    a.download = `hours-${dayKey(new Date())}.csv`; a.click();
+    a.download = `workinghours-${dayKey(new Date())}.csv`; a.click();
   } catch (e) { toast('Export failed: ' + (e.message || e)); }
 });
 

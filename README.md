@@ -1,4 +1,4 @@
-# Hours: personal work time tracker (PWA)
+# WorkingHours: personal work time tracker (PWA)
 
 A plain HTML/JS app with no build step. Supabase stores the data and syncs it between devices.
 If you haven't set up Supabase yet, the app runs in **demo mode**: data is kept only in that browser.
@@ -23,9 +23,9 @@ schema.sql            database tables. Paste into Supabase once.
 ## 2. Host the app (free)
 
 **GitHub Pages**
-1. Create a new GitHub repo, for example `hours`, and upload every file in this folder, keeping the `icons/` folder.
+1. Create a new GitHub repo, for example `WorkingHours`, and upload every file in this folder, keeping the `icons/` folder.
 2. In the repo, go to **Settings → Pages → Source: Deploy from a branch → main / root**.
-3. After about a minute the app is live at `https://<your-username>.github.io/hours/`.
+3. After about a minute the app is live at `https://<your-username>.github.io/WorkingHours/`.
 
 (Cloudflare Pages or Netlify also work. Drag and drop the folder.)
 
@@ -66,7 +66,7 @@ There's also a no-setup option: **⚙️ → Export CSV**, then attach the file 
 
 ## Updating the app
 
-Edit the files and push. Phones pick up the new version on the next launch (network first). To force a refresh, change `CACHE = 'hours-v1'` in `sw.js` to `v2`.
+Edit the files and push. Phones pick up the new version on the next launch (network first). To force a refresh, increase the version number of `CACHE` in `sw.js`.
 
 ## Known limits of v1
 

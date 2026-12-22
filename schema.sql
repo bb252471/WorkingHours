@@ -1,4 +1,4 @@
--- Hours: Supabase schema
+-- WorkingHours: Supabase schema
 -- Paste this whole file into Supabase → SQL Editor → New query → Run.
 
 create extension if not exists pgcrypto;

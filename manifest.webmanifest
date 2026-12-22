@@ -1,6 +1,6 @@
 {
-  "name": "Hours",
-  "short_name": "Hours",
+  "name": "WorkingHours",
+  "short_name": "WorkingHours",
   "description": "Personal work time tracker",
   "start_url": "./",
   "scope": "./",

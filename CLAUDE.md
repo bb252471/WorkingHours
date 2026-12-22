@@ -1,4 +1,4 @@
-# Hours: personal work time tracker
+# WorkingHours: personal work time tracker
 
 A single-user PWA, used on an Android phone and a Windows PC. Setup instructions are in README.md.
 Everything in this repo is published by GitHub Pages, including this file: keep private details out.
