@@ -303,6 +303,16 @@ const pauseMs = (b, now = Date.now()) => {
 function makeCloudDb(url, key) {
   const sb = supabase.createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } });
   const chk = ({ data, error }) => { if (error) throw error; return data; };
+  /** Read every matching row in pages, because Supabase limits the rows per request. `query` must select with COUNT and have a fixed order. */
+  const COUNT = { count: 'exact' };
+  const allRows = async query => {
+    const rows = [];
+    for (;;) {
+      const res = await query().range(rows.length, rows.length + 999), page = chk(res);
+      rows.push(...page);
+      if (!page.length || rows.length >= res.count) return rows;
+    }
+  };
   return {
     kind: 'cloud', sb,
     async user() { const { data } = await sb.auth.getSession(); return data.session?.user || null; },
@@ -311,20 +321,15 @@ function makeCloudDb(url, key) {
     async signOut() { await sb.auth.signOut(); },
     async listTasks() { return chk(await sb.from('tasks').select('*').order('sort').order('created_at')); },
     async listBlocks(sinceIso) {
-      return chk(await sb.from('blocks').select('*, pauses(*)')
+      return allRows(() => sb.from('blocks').select('*, pauses(*)', COUNT)
         .or(`start_at.gte."${sinceIso}",end_at.is.null`)
-        .order('start_at', { ascending: false }));
+        .order('start_at', { ascending: false }).order('id'));
     },
-    /** Finished blocks from before `beforeIso`, times only. Fetched in pages because Supabase limits the rows per request. */
+    /** Finished blocks from before `beforeIso`, times only. */
     async listOldBlocks(beforeIso) {
-      const all = [];
-      for (;;) {
-        const page = chk(await sb.from('blocks').select('id, task_id, start_at, end_at, pauses(start_at, end_at)')
-          .lt('start_at', beforeIso).not('end_at', 'is', null)
-          .order('start_at').order('id').range(all.length, all.length + 999));
-        if (!page.length) return all;
-        all.push(...page);
-      }
+      return allRows(() => sb.from('blocks').select('id, task_id, start_at, end_at, pauses(start_at, end_at)', COUNT)
+        .lt('start_at', beforeIso).not('end_at', 'is', null)
+        .order('start_at').order('id'));
     },
     async insert(table, row) { chk(await sb.from(table).insert(row)); },
     async update(table, id, patch) { chk(await sb.from(table).update(patch).eq('id', id)); },
