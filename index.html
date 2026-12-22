@@ -17,6 +17,7 @@
     --notask: #5b6cf0;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
   html, body { margin: 0; background: var(--bg); color: var(--text);
     font: 16px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
@@ -30,6 +31,7 @@
   header h1 { font-size: 26px; font-weight: 500; margin: 0; flex: 1; }
   .icon-btn { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; }
   .icon-btn:active { background: var(--card2); }
+  .icon-btn.on { background: #2d3a4f; }
   .sync { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
   .sync.ok { background: var(--green); } .sync.err { background: var(--red); }
 
@@ -73,6 +75,19 @@
   .row .dur small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
   .row .dur.live { color: var(--green); }
   .row .go { width: 44px; height: 44px; display: grid; place-items: center; color: var(--muted); }
+  /* adding up selected blocks */
+  .row.pick { cursor: pointer; }
+  .row.pick .tick { width: 22px; height: 22px; margin: 0 11px; border: 2px solid var(--muted); border-radius: 50%;
+    display: grid; place-items: center; flex: none; }
+  .row.pick .tick svg { visibility: hidden; }
+  .row.picked { background: #2d3a4f; }
+  .row.picked .tick { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row.picked .tick svg { visibility: visible; }
+  .sumbar { position: fixed; left: 12px; right: 12px; bottom: calc(84px + env(safe-area-inset-bottom)); max-width: 696px;
+    margin: 0 auto; display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 16px; background: #33373f;
+    border-radius: 18px; box-shadow: 0 6px 18px rgba(0,0,0,.45); }
+  .sumbar .info { flex: 1; min-width: 0; }
+  .sumbar .tot { font-size: 22px; font-variant-numeric: tabular-nums; }
   .more { display: block; margin: 16px auto; padding: 10px 18px; border-radius: 999px; background: var(--card2); color: var(--muted); }
   .empty { text-align: center; color: var(--muted); padding: 48px 16px; }
 
@@ -134,6 +149,9 @@
 <header>
   <h1 id="title">Times</h1>
   <span class="sync" id="sync" title="Sync status"></span>
+  <button class="icon-btn" id="btn-sum" aria-label="Add up blocks" title="Add up blocks" aria-pressed="false" hidden>
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8V5H6l6 7-6 7h12v-3"/></svg>
+  </button>
   <button class="icon-btn" id="btn-settings" aria-label="Settings">
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
   </button>
@@ -374,6 +392,7 @@ const S = {
   blocks: [],
   oldBlocks: null, // finished blocks older than S.blocks, loaded only for the Tasks tab; null = not loaded
   sinceDays: 42,
+  sel: null, // ids of the blocks being added up; null = select mode off. Never stored.
   open: new Set(LS.get('hours.open', [dayKey(new Date())])),
 };
 let db;
@@ -470,11 +489,12 @@ function rowHtml(b, day) {
   const tk = taskOf(b.task_id), live = !b.end_at;
   const name = b.description ? `<b>${esc(b.description)}</b> • ${esc(tk.name)}` : `<b>${esc(tk.name)}</b>`;
   const sub = `${fmtTime(b.start_at)}–${b.end_at ? fmtTime(b.end_at) : (isPaused(b) ? 'paused' : 'now')}${b.details ? ' · ' + esc(b.details.split('\n')[0]) : ''}`;
-  return `<div class="row" style="--c:${esc(tk.color)}">
+  const pick = !!S.sel, picked = pick && S.sel.has(b.id);
+  return `<div class="row ${pick ? 'pick' : ''} ${picked ? 'picked' : ''}" style="--c:${esc(tk.color)}" data-block="${b.id}">
     <div class="bar"></div>
-    <button class="main" data-edit="${b.id}"><div class="name">${name}</div><div class="sub">${sub}</div></button>
+    <button class="main" data-edit="${b.id}" ${pick ? `aria-pressed="${picked}"` : ''}><div class="name">${name}</div><div class="sub">${sub}</div></button>
     <span class="dur ${live ? 'live' : ''}"><span data-live="b:${b.id}">${fmtDur(netMs(b))}</span><small>Day <span data-live="t:${day.key}:${b.task_id}">${fmtDur(sum(sameTask(day.blocks, b.task_id)))}</span></small></span>
-    ${live ? '<span style="width:12px"></span>' : `<button class="go" data-continue="${b.id}" aria-label="Continue this work">
+    ${pick ? '<span class="tick"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4"><path d="m5 13 5 5 9-11"/></svg></span>' : live ? '<span style="width:12px"></span>' : `<button class="go" data-continue="${b.id}" aria-label="Continue this work">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 4 13 8-13 8z"/></svg></button>`}
   </div>`;
 }
@@ -526,8 +546,18 @@ function renderTasks() {
   $('#view').innerHTML = html;
 }
 
+const selBlocks = () => S.blocks.filter(b => S.sel?.has(b.id));
+
 function renderFabs() {
   const run = runningBlock();
+  if (S.sel) {
+    const n = selBlocks().length;
+    $('#fabs').innerHTML = `<div class="sumbar"><div class="info">
+        <div class="tot" data-live="sel">${n ? fmtDur(sum(selBlocks())) : '–'}</div>
+        <div class="note">${n ? `${n} block${n === 1 ? '' : 's'}` : 'Tap blocks to add them up'}</div></div>
+      ${n ? '<button class="btn" data-fab="selclear">Clear</button>' : ''}<button class="btn primary" data-fab="seldone">Done</button></div>`;
+    return;
+  }
   const plus = `<button class="fab small" data-fab="add" aria-label="Add block manually"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>`;
   if (S.tab === 'tasks') {
     $('#fabs').innerHTML = `<button class="fab small" data-fab="newtask" aria-label="New task"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>`;
@@ -547,6 +577,8 @@ function renderFabs() {
 function render() {
   $('#title').textContent = S.tab === 'times' ? 'Times' : 'Tasks';
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
+  $('#btn-sum').hidden = S.tab !== 'times';
+  $('#btn-sum').classList.toggle('on', !!S.sel); $('#btn-sum').setAttribute('aria-pressed', !!S.sel);
   if (S.tab === 'times') renderTimes(); else renderTasks();
   renderFabs();
   $('#desc-list').innerHTML = [...new Set(S.blocks.map(b => b.description).filter(Boolean))].slice(0, 50).map(d => `<option value="${esc(d)}">`).join('');
@@ -560,6 +592,7 @@ setInterval(() => {
   set('clock', fmtClock(netMs(run)));
   set('b:' + run.id, fmtDur(netMs(run)));
   const d = new Date(run.start_at), dk = dayKey(d), wk = dayKey(mondayOf(d));
+  if (S.sel?.has(run.id)) set('sel', fmtDur(sum(selBlocks())));
   const dayBlocks = S.blocks.filter(b => dayKey(new Date(b.start_at)) === dk);
   set('d:' + dk, fmtDur(sum(dayBlocks)));
   set(`t:${dk}:${run.task_id}`, fmtDur(sum(sameTask(dayBlocks, run.task_id))));
@@ -568,6 +601,13 @@ setInterval(() => {
 
 /* ---------- event wiring ---------- */
 $('#view').addEventListener('click', e => {
+  const row = S.sel && e.target.closest('[data-block]');
+  if (row) { // select mode: a tap anywhere on the row selects it instead of opening or continuing the block
+    const id = row.dataset.block, on = !S.sel.has(id);
+    if (on) S.sel.add(id); else S.sel.delete(id);
+    row.classList.toggle('picked', on); row.querySelector('.main').setAttribute('aria-pressed', on);
+    renderFabs(); return;
+  }
   const el = e.target.closest('[data-toggle],[data-edit],[data-continue],[data-settask],[data-more],[data-task]');
   if (!el) return;
   const d = el.dataset;
@@ -587,10 +627,13 @@ $('#fabs').addEventListener('click', e => {
   else if (f === 'stop') stopBlock(run);
   else if (f === 'add') openBlock(null);
   else if (f === 'newtask') openTask(null);
+  else if (f === 'selclear') { S.sel.clear(); render(); }
+  else if (f === 'seldone') { S.sel = null; render(); }
 });
-$('#nav').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { S.tab = b.dataset.tab; render(); window.scrollTo(0, 0); if (S.tab === 'tasks') reload(); } });
+$('#nav').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { S.tab = b.dataset.tab; S.sel = null; render(); window.scrollTo(0, 0); if (S.tab === 'tasks') reload(); } });
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
 $('#btn-settings').addEventListener('click', openSettings);
+$('#btn-sum').addEventListener('click', () => { S.sel = S.sel ? null : new Set(); render(); });
 /* Close Settings on a click outside it. The press must start outside too, so selecting text and releasing outside doesn't close it. */
 {
   const dlg = $('#dlg-settings');
