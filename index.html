@@ -824,12 +824,43 @@ for (const sel of ['#blk-start', '#blk-end']) {
     pop.innerHTML = `<div class="cols">${col('h', 24)}${col('m', 60)}</div>${box.dataset.empty ? '<button type="button" class="none" tabindex="-1" data-none>No end, still running</button>' : ''}`;
     pop.hidden = false; mark(); pop.scrollIntoView({ block: 'nearest' });
   };
-  inp.addEventListener('click', () => { open(); inp.select(); setTimeout(() => { if (document.activeElement === inp) inp.select(); }); }); // again after the click: the browser may put the caret back
-  box.querySelector('.clock-btn').addEventListener('click', () => { if (pop.hidden) { inp.focus(); open(); } else pop.hidden = true; });
-  inp.addEventListener('input', () => { if (!pop.hidden && getTime(sel)) mark(); });
-  inp.addEventListener('change', () => { const v = getTime(sel); if (v === null) inp.setAttribute('aria-invalid', 'true'); else put(v); });
+  /* hour and minute behave as two parts, like the parts of the Day field */
+  const parts = () => { // [start, end] of each part, or null while the text isn't H:M
+    const m = /^(\d{0,2}):(\d{0,2})$/.exec(inp.value); return m && [[0, m[1].length], [m[1].length + 1, inp.value.length]];
+  };
+  const partAt = (ps, pos) => (pos <= ps[0][1] ? 0 : 1);
+  const selectPart = n => { const ps = parts(); if (ps) inp.setSelectionRange(...ps[n]); };
+  let advanced = false; // the last digit moved on to the minutes, so a typed ':' has nothing left to do
+  inp.addEventListener('click', () => {
+    open(); advanced = false;
+    // Only a bare caret is widened; again after the click, because a click on selected text places the caret late
+    const widen = () => { const ps = parts(); if (ps && document.activeElement === inp && inp.selectionStart === inp.selectionEnd) selectPart(partAt(ps, inp.selectionStart)); };
+    widen(); setTimeout(widen);
+  });
+  box.querySelector('.clock-btn').addEventListener('click', () => { if (pop.hidden) { inp.focus(); selectPart(0); open(); } else pop.hidden = true; });
+  inp.addEventListener('input', e => {
+    const ps = parts(), pos = inp.selectionStart; advanced = false;
+    if (ps && e.inputType === 'insertText' && /^\d$/.test(e.data || '')) {
+      const n = partAt(ps, pos), [from, to] = ps[n], v = inp.value.slice(from, to);
+      if (pos === to && (v.length === 2 || +v > (n ? 5 : 2))) { // part complete: pad it, then go to the minutes or stay on them
+        inp.value = inp.value.slice(0, from) + v.padStart(2, '0') + inp.value.slice(to);
+        selectPart(1); advanced = !n;
+      }
+    }
+    if (getTime(sel) !== null) inp.removeAttribute('aria-invalid');
+    if (!pop.hidden && getTime(sel)) mark();
+  });
+  const check = () => { const v = getTime(sel); if (v === null) inp.setAttribute('aria-invalid', 'true'); else if (v !== inp.value) put(v); };
+  inp.addEventListener('change', check);
+  inp.addEventListener('blur', check); // no change event follows when the script completed the last digit
   inp.addEventListener('keydown', e => {
     if (!pop.hidden && (e.key === 'Escape' || e.key === 'Enter' || e.key === 'Tab')) { if (e.key === 'Escape') e.preventDefault(); pop.hidden = true; }
+    const ps = parts(), whole = inp.selectionStart === 0 && inp.selectionEnd === inp.value.length;
+    if (ps && !whole && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key === ':' || e.key === '.') { e.preventDefault(); if (!advanced) selectPart(1); }
+      else if (!e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); selectPart(e.key === 'ArrowLeft' ? 0 : 1); }
+    }
+    if (e.key !== 'Shift') advanced = false; // ':' needs Shift on many keyboards
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
     e.preventDefault(); const v = getTime(sel); if (!v) return;
     const [h, m] = v.split(':').map(Number), onMin = inp.selectionStart > 2, d = (e.key === 'ArrowUp' ? 1 : -1) * (onMin ? 1 : 60);
@@ -840,7 +871,7 @@ for (const sel of ['#blk-start', '#blk-end']) {
   pop.addEventListener('click', e => {
     const d = e.target.closest('button')?.dataset; if (!d) return;
     const [h, m] = (getTime(sel) || `${pad(new Date().getHours())}:00`).split(':');
-    if (d.h) put(`${d.h}:${m}`); else if (d.m) { put(`${h}:${d.m}`); pop.hidden = true; } else { put(''); pop.hidden = true; }
+    if (d.h) { put(`${d.h}:${m}`); selectPart(1); } else if (d.m) { put(`${h}:${d.m}`); pop.hidden = true; } else { put(''); pop.hidden = true; }
   });
 }
 document.addEventListener('pointerdown', e => closeTimePops(e.target.closest?.('.time')?.querySelector('.pop')));
